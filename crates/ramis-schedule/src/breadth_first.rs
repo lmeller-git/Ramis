@@ -72,7 +72,7 @@ where
     C: Cancellable,
     E: HasLevelStorage,
 {
-    children: Mutex<E::LevelStorage<Option<Arc<TreeNode<E, C, S>>>>>,
+    subtree: Tree<E, C, S>,
     parent: Option<Weak<Self>>,
     token: C,
     generation: u64,
@@ -88,7 +88,9 @@ where
     /// constructs a new Node in generation N with CancellaitoToken C
     pub fn new(token: C, generation: u64, parent: Option<Weak<Self>>) -> Self {
         Self {
-            children: Mutex::new(E::storage_from_fn(|_| None)),
+            subtree: Tree {
+                children: Mutex::new(E::storage_from_fn(|_| None)),
+            },
             token,
             generation,
             result: Mutex::new(None),
@@ -116,34 +118,7 @@ where
     where
         F: Fn(&S) -> BranchDirective,
     {
-        let mut may_advance = BranchDirective::Proceed;
-        let mut n_pruned = 0;
-
-        let children = self.children.lock();
-
-        for c in children.as_ref() {
-            match c {
-                None => may_advance = may_advance.and_across(&BranchDirective::Unspecified),
-                Some(c) if c.result.lock().is_none() => {
-                    may_advance = may_advance.and_across(&BranchDirective::Unspecified)
-                }
-                Some(c) => {
-                    let r = c.result.lock();
-                    if let Some(r) = r.as_ref() {
-                        let directive = f(r);
-
-                        if directive == BranchDirective::Prune {
-                            n_pruned += 1;
-                        }
-                        may_advance = may_advance.and_across(&directive);
-                    } else {
-                        unreachable!()
-                    }
-                }
-            }
-        }
-
-        may_advance.is_ready() || n_pruned == children.as_ref().len() - 1
+        self.subtree.may_advcance(f)
     }
 }
 
@@ -392,7 +367,7 @@ where
                     rel_path.generation = current_gen;
                 }
 
-                let mut children = parent_node_strong.children.lock();
+                let mut children = parent_node_strong.subtree.children.lock();
 
                 let children_iter = E::VARIANTS
                     .as_ref()
@@ -450,7 +425,7 @@ where
                     debug_assert!(r_lock.is_none(), "someone else evaluated our node??");
                     *r_lock = Some(<S as OracleEvent>::DEAD.clone());
                     drop(r_lock);
-                    let mut children = strong.children.lock();
+                    let mut children = strong.subtree.children.lock();
                     children.as_mut().iter_mut().for_each(|child| *child = None);
                 }
                 self.pending.fetch_sub(1, Ordering::Release);
@@ -497,7 +472,8 @@ where
                 // then drop all of our children.
                 // This will invalidate Weak references in frontier and tasks and ensure no further exploration (because tasks is locked right now, no radce exists).
                 // This is simply here because we may not be the last of our siblings to be done. in this case we can already remove our subtree
-                node.children
+                node.subtree
+                    .children
                     .lock()
                     .as_mut()
                     .iter_mut()
@@ -549,7 +525,9 @@ where
                     if !node.may_advcance(P::branch_directive) {
                         return ControlFlow::Break(());
                     }
-                    if let Some((variant, next_node)) = find_best(node.children.lock().as_ref()) {
+                    if let Some((variant, next_node)) =
+                        find_best(node.subtree.children.lock().as_ref())
+                    {
                         acc.push(variant);
                         lowest_node = next_node.clone();
                         ControlFlow::Continue(next_node)
@@ -598,7 +576,7 @@ where
                 // we won any possible race to the root update and can safely update the root
                 *root_guard = new_root;
 
-                let lowest_children = lowest_node.children.lock();
+                let lowest_children = lowest_node.subtree.children.lock();
                 *tasks = Tree {
                     children: Mutex::new(<E as HasLevelStorage>::storage_from_fn(|idx| {
                         lowest_children.as_ref()[idx].clone()
