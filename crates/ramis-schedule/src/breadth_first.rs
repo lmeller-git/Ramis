@@ -217,6 +217,8 @@ pub type ScheduledTask<E: HasLevelStorage, C: Cancellable, S> =
 
 // TODO maybe make BFScheduler generic over Searchdomain instead. Its getting out of hand here
 
+// Note that the SyncQueue here may be relaxed, since we only advance once the true next layer has been sufficiently explored.
+
 /// A breath first search scheduler for an algorithm T, E, S, P, A.
 /// Guarantees to find a 1-minimal solution.
 /// Maximizes worker utilization by preemptively scheduling predivtive paths in a breadth first manner.

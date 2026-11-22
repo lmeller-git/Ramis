@@ -38,12 +38,12 @@ const G_SIZE_Y: usize = 4;
 
 const TOTAL_PIECES: usize = 4;
 
-const ARTIFICIAL_DELAY: u64 = 0;
+const ARTIFICIAL_DELAY: u64 = 1;
 
 const BLOCKED_LUT: [[bool; G_SIZE_X]; G_SIZE_Y] = [
     [true, false, true, true],
     [true, false, false, true],
-    [true, false, false, false],
+    [true, false, false, false], // last true -> no solution
     [false, false, false, false],
 ];
 
