@@ -69,7 +69,8 @@ impl<T> SyncQueue<T> for LockedVecDeque<T> {
 
     #[inline]
     fn capacity(&self) -> usize {
-        self.as_ref().lock().capacity()
+        // this queue grows on demand
+        usize::MAX
     }
 
     #[inline]

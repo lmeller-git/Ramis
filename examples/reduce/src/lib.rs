@@ -1,10 +1,14 @@
 use std::{
     hint::black_box,
     sync::{Arc, LazyLock, Mutex},
+    time::Duration,
 };
 
 use dry::{MockEvent, MockPath};
-use ramis::traits::{Cancellable, OracleEvent, SelectionPolicy, StepScheduler};
+use ramis::{
+    schedule::StepError,
+    traits::{Cancellable, OracleEvent, SelectionPolicy, StepScheduler},
+};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Debug, Default)]
@@ -122,8 +126,14 @@ where
         let query = base_query.clone();
         let token = MockCancelToken::new();
 
-        let Ok(path) = scheduler.next(token.clone()) else {
-            return;
+        let path = match scheduler.next(token.clone()) {
+            Ok(path) => path,
+            Err(StepError::Busy(_)) => {
+                // other workers need to finish first. There may be more work afterwards
+                tokio::time::sleep(Duration::from_millis(1)).await;
+                continue;
+            }
+            Err(_) => return,
         };
 
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -138,10 +148,12 @@ where
 
         tokio::select! {
             _ = token.token().cancelled() => {
-                // Cancelled by scheduler
+                // Cancelled by scheduler. The branch is already gone, so the result is ignored.
+                // We still need to hand the step back, as the scheduler counts it as pending otherwise and never terminates.
+                scheduler.put_result(path, MockInterpretationResult::Dead);
             }
             Ok(interpretation) = rx => {
-                scheduler.put_result(path.clone(), interpretation);
+                scheduler.put_result(path, interpretation);
             }
         }
     }

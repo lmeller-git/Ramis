@@ -145,6 +145,10 @@ pub mod schedule {
         };
 
         /// A Concurrent Breadth First Search Scheduler with bounded capacity
+        ///
+        /// If there is no room to expand another node, `next` returns `StepError::Busy` until results are put back.
+        /// The capacity must be at least `n * n` for events with `n` variants. Otherwise the queue may fill up before all children
+        /// of the root were scheduled, in which case the root can never advance.
         pub struct BoundedBFS<D: SearchDomain, C: Cancellable, B: BackOff = Exponential> {
             inner: RawBoundedBFS<D, C, B>,
         }
@@ -152,7 +156,12 @@ pub mod schedule {
         impl<D: SearchDomain, C: Cancellable> BoundedBFS<D, C, Exponential> {
             /// Constructs a new `BoundedBFS` scheduler with initial state `state`, bounded by `capacity`
             #[inline]
+            #[track_caller]
             pub fn new(state: D::State, capacity: usize) -> Self {
+                assert!(
+                    capacity >= <D::Event>::VARIANTS.as_ref().len().pow(2),
+                    "The algorithm needs at least `variants` ^ 2 slots in its queue."
+                );
                 Self {
                     inner: BFScheduler::new_with_queue(state, NBLFQ::new(capacity)),
                 }

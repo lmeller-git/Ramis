@@ -17,6 +17,7 @@ use ramis_core::{
     sync::{
         Arc,
         Mutex,
+        MutexGuard,
         Weak,
         atomic::{AtomicU64, AtomicUsize, Ordering},
     },
@@ -271,6 +272,163 @@ where
     }
 }
 
+impl<T, E, C, S, P, A, Q, B> BFScheduler<T, E, C, S, P, A, Q, B>
+where
+    C: Cancellable,
+    T: Clone,
+    E: StaticEvent + Clone,
+    P: SelectionPolicy<OracleEvent = S>,
+    A: Algorithm<T, E>,
+    Q: SyncQueue<ScheduledTask<E, C, S>>,
+{
+    /// Moves the root as far down the tree as the current results allow, dropping everything that is not in its subtree.
+    /// Returns true if this call advanced the root.
+    fn try_advance_root(&self) -> bool {
+        let (acc, lowest_node, current_generation, mut new_root) = {
+            let tasks = self.tasks.lock();
+
+            if !tasks.may_advcance(P::branch_directive) {
+                return false;
+            }
+
+            // walk the tree until we find no new suitable root
+            let Some((variant, mut lowest_node)) = Self::find_best(tasks.children.lock().as_ref())
+            else {
+                return false;
+            };
+
+            let mut path = alloc::vec![variant];
+
+            TreeNode::walk_subtree(lowest_node.clone(), &mut |node| {
+                if !node.may_advcance(P::branch_directive) {
+                    return ControlFlow::Break(());
+                }
+                if let Some((variant, next_node)) =
+                    Self::find_best(node.subtree.children.lock().as_ref())
+                {
+                    path.push(variant);
+                    lowest_node = next_node.clone();
+                    ControlFlow::Continue(next_node)
+                } else {
+                    ControlFlow::Break(())
+                }
+            });
+
+            // The root state has to match current_generation, thus it must be cloned while tasks is locked.
+            (
+                path,
+                lowest_node,
+                self.root_generation.load(Ordering::Acquire),
+                self.current_root.lock().clone(),
+            )
+        };
+
+        // we clone first, drop guard, step and finally lock again in order to allow concurrent workers to continue running
+        // root needs to be locked by next and put_result().
+        // If we keep it locked during a potentially long step(), we could serialize the scheduler
+        // HOWEVER this means that
+        // a) a lot of work is potentially wasted in concurretn workers (as we will advance thge root soon, dropping many paths)
+        // b) more clones than necessary are performed here. If State is very heavy, this could be very bad
+        //
+        // TODO we should maybe allow the user to make this choice, or do some benchmarking
+        for ev in acc {
+            A::step(&mut new_root, ev).expect("Algorihtm erred in put_result. This should not happen, as the exact same state was previously evaluated in next.");
+        }
+
+        let mut tasks = self.tasks.lock();
+        let mut root_guard = self.current_root.lock();
+
+        if self
+            .root_generation
+            .compare_exchange(
+                current_generation,
+                lowest_node.generation,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_err()
+        {
+            // someone else updated the root (and will recheck it), or the scheduler was killed
+            return false;
+        }
+
+        // we won any possible race to the root update and can safely update the root
+        *root_guard = new_root;
+
+        let lowest_children = lowest_node.subtree.children.lock();
+        *tasks = Tree {
+            children: Mutex::new(<E as HasLevelStorage>::storage_from_fn(|idx| {
+                lowest_children.as_ref()[idx].clone()
+            })),
+        };
+
+        true
+    }
+
+    /// Checks wether the frontier can take `additional` items, dropping stale items if necessary.
+    /// `tasks` must be locked by the caller.
+    fn reserve_frontier(
+        &self,
+        additional: usize,
+        _tasks_lock: &MutexGuard<'_, Tree<E, C, S>>,
+    ) -> bool {
+        let has_room =
+            || self.frontier.len().saturating_add(additional) <= self.frontier.capacity();
+
+        if has_room() {
+            return true;
+        }
+
+        // one full rotation of the queue, such that order is preserved
+        for _ in 0..self.frontier.len() {
+            let Some(mut item) = self.frontier.pop() else {
+                break;
+            };
+            if item.1.upgrade().is_none() {
+                self.pending.fetch_sub(1, Ordering::Release);
+                continue;
+            }
+            // we just freed a slot and nobody else can push, so this can only fail spuriously
+            while let Err(rejected) = self.frontier.push(item) {
+                item = rejected;
+            }
+        }
+
+        has_room()
+    }
+
+    /// Finds the child the root should advance into, if any.
+    fn find_best(
+        children: &[Option<Arc<TreeNode<E, C, S>>>],
+    ) -> Option<(E, Arc<TreeNode<E, C, S>>)> {
+        let mut best: Option<(E, Arc<TreeNode<E, C, S>>)> = None;
+        for (variant, child) in E::VARIANTS.as_ref().iter().zip(children.iter()) {
+            let Some(child) = child else {
+                continue;
+            };
+            let res_lock = child.result.lock();
+            let Some(res) = res_lock.as_ref() else {
+                continue;
+            };
+
+            match P::branch_directive(res) {
+                BranchDirective::Prune | BranchDirective::Hold | BranchDirective::Unspecified => {
+                    continue;
+                }
+                BranchDirective::Force => return Some((variant.clone(), child.clone())),
+                BranchDirective::Proceed => {}
+            }
+
+            if best.as_ref().is_none_or(|(_, best)| {
+                P::compare(best.result.lock().as_ref().unwrap(), res) == core::cmp::Ordering::Less
+            }) {
+                best = Some((variant.clone(), child.clone()));
+            }
+        }
+        best
+    }
+}
+
 impl<T, E, C, S, P, A, Q, B> StepScheduler<T, C, A::Error> for BFScheduler<T, E, C, S, P, A, Q, B>
 where
     C: Cancellable + Clone,
@@ -301,7 +459,23 @@ where
             let root = root_guard.clone();
             drop(root_guard);
 
+            // Only put_result can make room in a full frontier, which needs `tasks`. Thus we must not wait for room here.
+            // We need one slot for each missing child of the root and for each child of the node we pop, which itself frees one.
             let mut root_children = tasks.children.lock();
+            let n_missing = root_children
+                .as_ref()
+                .iter()
+                .filter(|c| c.is_none())
+                .count();
+            if !self.reserve_frontier(
+                n_missing + E::VARIANTS.as_ref().len().saturating_sub(1),
+                &tasks,
+            ) {
+                drop(root_children);
+                drop(tasks);
+                backoff.backoff();
+                return Err(StepError::Busy(token));
+            }
 
             for (variant, child) in E::VARIANTS
                 .as_ref()
@@ -459,8 +633,8 @@ where
                 Some(c.saturating_sub(1))
             });
 
-        let advancement_data = {
-            let tasks = self.tasks.lock();
+        {
+            let _tasks = self.tasks.lock();
 
             let Some(node) = path.meta().upgrade() else {
                 // already cancelled
@@ -496,110 +670,16 @@ where
                     .for_each(|c| *c = None);
             }
 
-            // reap all non-children and set as root if our generation == current_generation
-            // We check if all siblings of node are done. We know that nodes siblings are roots chidlren, since our generation is root_gen + 1
-
-            if item_gen == current_generation + 1 && tasks.may_advcance(P::branch_directive) {
-                // we are now the new root.
-                // walk our subtree until we find no new suitable root
-                // finally update the tree root to drop all tasks not on our subtree and extend root path
-
-                let find_best = |children: &[Option<Arc<TreeNode<E, C, S>>>]| -> Option<(E, Arc<TreeNode<E, C, S>>)> {
-                    let mut best = None;
-                    for (variant, child) in E::VARIANTS.as_ref().iter().zip(children.iter()) {
-                        let Some(child) = child else { continue; };
-                        let res_lock = child.result.lock();
-                        let Some(res) = res_lock.as_ref() else { continue; };
-
-                        let directive = P::branch_directive(res);
-
-                        match directive {
-                            BranchDirective::Prune => continue,
-                            BranchDirective::Hold => continue,
-                            BranchDirective::Unspecified => continue,
-                            BranchDirective::Force => return Some((variant.clone(), child.clone())),
-                            BranchDirective::Proceed => {},
-                        }
-
-                        if best.as_ref().is_none_or(|(_, best): &(E, Arc<TreeNode<E, C, S>>)| {
-                            P::compare(best.result.lock().as_ref().unwrap(), res) ==  core::cmp::Ordering::Less
-                        }) {
-                            best = Some((variant.clone(), child.clone()));
-                        }
-                    }
-                    best
-                };
-
-                let Some((variant, mut lowest_node)) = find_best(tasks.children.lock().as_ref())
-                else {
-                    return;
-                };
-
-                let mut acc = alloc::vec![variant];
-
-                TreeNode::walk_subtree(lowest_node.clone(), &mut |node| {
-                    if !node.may_advcance(P::branch_directive) {
-                        return ControlFlow::Break(());
-                    }
-                    if let Some((variant, next_node)) =
-                        find_best(node.subtree.children.lock().as_ref())
-                    {
-                        acc.push(variant);
-                        lowest_node = next_node.clone();
-                        ControlFlow::Continue(next_node)
-                    } else {
-                        ControlFlow::Break(())
-                    }
-                });
-
-                Some((acc, lowest_node, current_generation))
-            } else {
-                None
-            }
-        };
-
-        if let Some((acc, lowest_node, current_generation)) = advancement_data {
-            // we clone first, drop guard, step and finally lock again in order to allow concurrent workers to continue running
-            // root needs to be locked by next and put_result().
-            // If we keep it locked during a potentially long step(), we could serialize the scheduler
-            // HOWEVER this means that
-            // a) a lot of work is potentially wasted in concurretn workers (as we will advance thge root soon, dropping many paths)
-            // b) more clones than necessary are performed here. If State is very heavy, this could be very bad
-            //
-            // TODO we should maybe allow the user to make this choice, or do some benchmarking
-            let mut new_root = {
-                let guard = self.current_root.lock();
-                guard.clone()
-            };
-
-            for ev in acc {
-                A::step(&mut new_root, ev).expect("Algorihtm erred in put_result. This should not happen, as the exact same state was previously evaluated in next.");
-            }
-
-            let mut tasks = self.tasks.lock();
-            let mut root_guard = self.current_root.lock();
-
-            if self
-                .root_generation
-                .compare_exchange(
-                    current_generation,
-                    lowest_node.generation,
-                    Ordering::AcqRel,
-                    Ordering::Acquire,
-                )
-                .is_ok()
-            {
-                // we won any possible race to the root update and can safely update the root
-                *root_guard = new_root;
-
-                let lowest_children = lowest_node.subtree.children.lock();
-                *tasks = Tree {
-                    children: Mutex::new(<E as HasLevelStorage>::storage_from_fn(|idx| {
-                        lowest_children.as_ref()[idx].clone()
-                    })),
-                };
+            // Only results of the roots children (generation root_gen + 1) can make the root advance.
+            if item_gen != current_generation.wrapping_add(1) {
+                return;
             }
         }
+
+        // The root is stepped without holding `tasks`, so results for the children of the new root may be put before it is commited.
+        // Those are not yet in generation root_gen + 1, and thus do not trigger an advancement themselves.
+        // We need to recheck after each commit, otherwise the root would be stuck, while the frontier grows indefinitely.
+        while self.try_advance_root() {}
     }
 
     #[inline]

@@ -45,7 +45,7 @@ pub trait SyncQueue<T> {
     fn clear(&self);
     /// the length of the queue
     fn len(&self) -> usize;
-    /// the capacity of the queue
+    /// the capacity of the queue. Unbounded queues should return `usize::MAX`
     fn capacity(&self) -> usize;
 
     /// is the queue empty?

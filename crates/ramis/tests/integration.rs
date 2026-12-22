@@ -104,6 +104,118 @@ mod tests {
         }
     }
 
+    #[cfg(not(shuttle))]
+    mod regression {
+        use std::{
+            cell::RefCell,
+            sync::mpsc::{Receiver, Sender, channel},
+            thread,
+        };
+
+        use ramis::{
+            schedule::StepError,
+            traits::{Algorithm, StepScheduler},
+        };
+        use ramis_mock::oracle::GenericOracleEvent;
+
+        use super::*;
+
+        thread_local! {
+            /// If set, the next step on this thread signals the sender and then waits for the receiver.
+            static PAUSE: RefCell<Option<(Sender<()>, Receiver<()>)>> = const { RefCell::new(None) };
+        }
+
+        struct PausingAlgorithm;
+
+        impl Algorithm<VecTrace<UnitBranch>, UnitBranch> for PausingAlgorithm {
+            type Error = ();
+
+            fn step(state: &mut VecTrace<UnitBranch>, event: UnitBranch) -> Result<(), ()> {
+                if let Some((reached, resume)) = PAUSE.take() {
+                    reached.send(()).unwrap();
+                    resume.recv().unwrap();
+                }
+                TraceRecorder::step(state, event)
+            }
+        }
+
+        struct PausingDomain;
+
+        impl SearchDomain for PausingDomain {
+            type Algorithm = PausingAlgorithm;
+            type Event = UnitBranch;
+            type Policy = HeuristicPolicy;
+            type State = VecTrace<UnitBranch>;
+        }
+
+        /// A result for a child of the new root, which is put while the root is still advancing, must not be lost.
+        #[test]
+        fn result_during_advance() {
+            let scheduler = BFS::<PausingDomain, AtomicCancellationToken>::default();
+            let first = scheduler.next(AtomicCancellationToken::default()).unwrap();
+            let second = scheduler.next(AtomicCancellationToken::default()).unwrap();
+            let second_handle = second.clone();
+
+            let (reached_tx, reached_rx) = channel();
+            let (resume_tx, resume_rx) = channel();
+
+            thread::scope(|scope| {
+                let scheduler = &scheduler;
+                scope.spawn(move || {
+                    PAUSE.set(Some((reached_tx, resume_rx)));
+                    scheduler.put_result(first, GenericOracleEvent::Alive(0));
+                });
+
+                reached_rx.recv().unwrap();
+                scheduler.put_result(second, GenericOracleEvent::Alive(0));
+                resume_tx.send(()).unwrap();
+            });
+
+            // the node is dropped once the root advanced into it
+            assert!(
+                second_handle.meta().upgrade().is_none(),
+                "the root did not advance into an evaluated child"
+            );
+        }
+
+        /// A full frontier must neither block the scheduler nor lose any work.
+        #[cfg(feature = "bounded")]
+        #[test]
+        fn full_frontier_noblock() {
+            use ramis::schedule::BoundedBFS;
+
+            let scheduler = BoundedBFS::<SimplDomain<TernaryBranch>, AtomicCancellationToken>::new(
+                VecTrace::default(),
+                // the minimum for a branching factor of 3
+                9,
+            );
+
+            for _ in 0..100 {
+                let mut steps = vec![];
+                loop {
+                    match scheduler.next(AtomicCancellationToken::default()) {
+                        Ok(step) => steps.push(step),
+                        Err(StepError::Busy(_)) => break,
+                        Err(e) => panic!("unexpected error: {e:?}"),
+                    }
+                }
+                assert!(!steps.is_empty(), "no progress after results were put back");
+                for step in steps {
+                    scheduler.put_result(step, GenericOracleEvent::Alive(0));
+                }
+            }
+
+            // everything is dead now, so the scheduler must terminate
+            loop {
+                match scheduler.next(AtomicCancellationToken::default()) {
+                    Ok(step) => scheduler.put_result(step, GenericOracleEvent::Dead),
+                    Err(StepError::Terminated(_)) => break,
+                    Err(e) => panic!("unexpected error: {e:?}"),
+                }
+            }
+        }
+    }
+
     #[cfg(shuttle)]
     mod shuttle_ {
         use super::*;
