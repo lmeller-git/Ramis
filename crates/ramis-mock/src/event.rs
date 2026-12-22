@@ -12,12 +12,12 @@ generate_static_event! {
 }
 
 generate_static_event! {
-    /// A BinaryTree
+    /// A Binary Tree
     #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
     pub enum BinaryBranch {
-        /// One branch in the BinaryTree
+        /// One branch in the Binary Tree
         Left,
-        /// The other branch in the BinaryTree
+        /// The other branch in the Binary Tree
         Right,
     }
 }

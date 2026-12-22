@@ -55,7 +55,7 @@ impl BackOff for NoBackOff {
     fn reset(&mut self) {}
 }
 
-/// A Backoff that waits for an exponentially increasing time
+/// A `Backoff` that waits for an exponentially increasing time
 pub struct Exponential(u64);
 
 impl BackOff for Exponential {
