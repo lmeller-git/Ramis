@@ -49,6 +49,7 @@ pub mod schedule {
         D::State: Default,
         C: Cancellable,
     {
+        #[inline]
         fn default() -> Self {
             Self {
                 inner: BFScheduler::default(),
@@ -58,6 +59,7 @@ pub mod schedule {
 
     impl<D: SearchDomain, C: Cancellable> BFS<D, C, NoBackOff> {
         /// Constructs a new `BFS` scheduler with initial state `state`.
+        #[inline]
         pub fn new(state: D::State) -> Self {
             Self {
                 inner: BFScheduler::new(state),
@@ -65,6 +67,7 @@ pub mod schedule {
         }
 
         /// Consturcts a new `BFS` scheduler with initial state `state` and backoff B
+        #[inline]
         pub fn with_backoff<B: BackOff>(state: D::State) -> BFS<D, C, B> {
             BFS {
                 inner: BFScheduler::new(state),
@@ -89,6 +92,7 @@ pub mod schedule {
         >>::ItemMeta;
         type StateInterpretation = <D::Policy as SelectionPolicy>::OracleEvent;
 
+        #[inline]
         fn next(
             &self,
             token: C,
@@ -99,6 +103,7 @@ pub mod schedule {
             self.inner.next(token)
         }
 
+        #[inline]
         fn put_result(
             &self,
             path: ramis_core::ScheduledStep<D::State, Self::ItemMeta>,
@@ -107,10 +112,12 @@ pub mod schedule {
             self.inner.put_result(path, event);
         }
 
+        #[inline]
         fn notify_done(&self) {
             self.inner.notify_done();
         }
 
+        #[inline]
         fn is_cancelled(&self, item: &ramis_core::ScheduledStep<D::State, Self::ItemMeta>) -> bool {
             self.inner.is_cancelled(item)
         }
@@ -125,7 +132,17 @@ pub mod schedule {
         use ramis_mock::Exponential;
         use ramis_schedule::{backend::bounded::NBLFQ, schedule::BoundedBFS as RawBoundedBFS};
 
-        use super::*;
+        use super::{
+            BFScheduler,
+            BackOff,
+            Cancellable,
+            RawBFS,
+            SearchDomain,
+            SelectionPolicy,
+            StaticEvent,
+            StepError,
+            StepScheduler,
+        };
 
         /// A Concurrent Breadth First Search Scheduler with bounded capacity
         pub struct BoundedBFS<D: SearchDomain, C: Cancellable, B: BackOff = Exponential> {
@@ -134,6 +151,7 @@ pub mod schedule {
 
         impl<D: SearchDomain, C: Cancellable> BoundedBFS<D, C, Exponential> {
             /// Constructs a new `BoundedBFS` scheduler with initial state `state`, bounded by `capacity`
+            #[inline]
             pub fn new(state: D::State, capacity: usize) -> Self {
                 Self {
                     inner: BFScheduler::new_with_queue(state, NBLFQ::new(capacity)),
@@ -141,6 +159,7 @@ pub mod schedule {
             }
 
             /// Consturcts a new `BoundedBFS` scheduler with initial state `state` and backoff B, bounded by `capacity`
+            #[inline]
             pub fn with_backoff<B: BackOff>(
                 state: D::State,
                 capacity: usize,
@@ -168,6 +187,7 @@ pub mod schedule {
             >>::ItemMeta;
             type StateInterpretation = <D::Policy as SelectionPolicy>::OracleEvent;
 
+            #[inline]
             fn next(
                 &self,
                 token: C,
@@ -178,6 +198,7 @@ pub mod schedule {
                 self.inner.next(token)
             }
 
+            #[inline]
             fn put_result(
                 &self,
                 path: ramis_core::ScheduledStep<D::State, Self::ItemMeta>,
@@ -186,10 +207,12 @@ pub mod schedule {
                 self.inner.put_result(path, event);
             }
 
+            #[inline]
             fn notify_done(&self) {
                 self.inner.notify_done();
             }
 
+            #[inline]
             fn is_cancelled(
                 &self,
                 item: &ramis_core::ScheduledStep<D::State, Self::ItemMeta>,

@@ -8,6 +8,7 @@
 #[cfg(any(feature = "std", test))]
 extern crate std;
 
+#[cfg(all(not(loom), not(shuttle)))]
 extern crate alloc;
 
 mod scheduled;

@@ -8,3 +8,6 @@ dashmap = "6.2.1"
 ramis = { path = "../../crates/ramis" }
 tokio = { version = "1.52.3", features = ["full"] }
 tokio-util = "0.7.18"
+
+[lints]
+workspace = true

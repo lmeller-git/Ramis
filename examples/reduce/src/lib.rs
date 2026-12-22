@@ -9,26 +9,32 @@ use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Debug, Default)]
 pub struct MockCancelToken {
-    token: tokio_util::sync::CancellationToken,
+    token: CancellationToken,
 }
 
 impl MockCancelToken {
+    #[must_use]
+    #[inline]
     pub fn new() -> Self {
         Self {
             token: CancellationToken::new(),
         }
     }
 
+    #[must_use]
+    #[inline]
     pub fn token(&self) -> &CancellationToken {
         &self.token
     }
 }
 
 impl Cancellable for MockCancelToken {
+    #[inline]
     fn cancel(&self) {
         self.token.cancel();
     }
 
+    #[inline]
     fn is_cancelled(&self) -> bool {
         self.token.is_cancelled()
     }
@@ -51,6 +57,7 @@ pub struct MockResultInterpretor;
 impl SelectionPolicy for MockResultInterpretor {
     type OracleEvent = MockInterpretationResult;
 
+    #[inline]
     fn compare(a: &MockInterpretationResult, b: &MockInterpretationResult) -> std::cmp::Ordering {
         match (a, b) {
             (MockInterpretationResult::Good, _) => std::cmp::Ordering::Greater,
@@ -82,6 +89,7 @@ pub const CRITICAL_TOKENS: &[u16] = &[
     23, 55, 1, 233,
 ];
 
+#[inline]
 pub fn algo(path: &MockPath, base_query: &mut Vec<u16>) {
     let mut kept_items = Vec::with_capacity(base_query.len());
 
@@ -104,6 +112,7 @@ fn do_algo(path: &MockPath, mut base_query: Vec<u16>) -> MockInterpretationResul
     oracle(&base_query, path.p.last().unwrap())
 }
 
+#[inline]
 pub async fn run_worker<S>(scheduler: Arc<S>, base_query: Vec<u16>)
 where
     S: StepScheduler<MockPath, MockCancelToken, (), StateInterpretation = MockInterpretationResult>,
@@ -138,6 +147,7 @@ where
     }
 }
 
+#[inline]
 pub fn oracle(query: &[u16], decision: &MockEvent) -> MockInterpretationResult {
     let mut x: i32 = 0;
     for _ in 0..5_000_000 {

@@ -7,12 +7,13 @@ use ramis_core::{Algorithm, EventReplay, SearchDomain, StaticEvent};
 
 use crate::oracle::HeuristicPolicy;
 
-/// Builds a VecTrace through the searched tree
+/// Builds a `VecTrace` through the searched tree
 pub struct TraceRecorder;
 
 impl<E: StaticEvent + Clone> Algorithm<VecTrace<E>, E> for TraceRecorder {
     type Error = ();
 
+    #[inline]
     fn step(state: &mut VecTrace<E>, event: E) -> Result<(), Self::Error> {
         state.push(event);
         Ok(())
@@ -27,13 +28,16 @@ pub struct VecTrace<E> {
 }
 
 impl<E> VecTrace<E> {
-    /// Constructs a new VecTrace
+    /// Constructs a new `VecTrace`
+    #[must_use]
+    #[inline]
     pub fn new() -> Self {
         Self::default()
     }
 }
 
 impl<E> Default for VecTrace<E> {
+    #[inline]
     fn default() -> Self {
         Self { trace: Vec::new() }
     }
@@ -42,20 +46,23 @@ impl<E> Default for VecTrace<E> {
 impl<E: StaticEvent + Clone> EventReplay for VecTrace<E> {
     type EventType = E;
 
+    #[inline]
     fn push(&mut self, event: Self::EventType) {
         self.trace.push(event);
     }
 
+    #[inline]
     fn is_prefix_of(&self, other: &Self) -> bool {
         other.trace.starts_with(&self.trace)
     }
 
+    #[inline]
     fn extend_with_slice(&mut self, slice: &[Self::EventType]) {
         self.trace.extend(slice.iter().cloned());
     }
 }
 
-/// Describes an algorithm that simply records a Trace of Events `E` through the search space, guided by OracleEvents `T`.
+/// Describes an algorithm that simply records a Trace of Events `E` through the search space, guided by `OracleEvents` `T`.
 pub struct TracedSearcher<E, T>(PhantomData<(E, T)>);
 
 impl<E: StaticEvent + Clone, T: Ord> SearchDomain for TracedSearcher<E, T> {

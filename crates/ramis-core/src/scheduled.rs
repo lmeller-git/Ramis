@@ -7,22 +7,25 @@ pub struct ScheduledStep<T, M> {
 
 impl<T, M> ScheduledStep<T, M> {
     /// constructs a new `ScheduledStep`
+    #[inline]
     pub fn new(recording: T, meta: M) -> Self {
         Self { recording, meta }
     }
 
     /// returns the metadata associated with this step
+    #[inline]
     pub fn meta(&self) -> &M {
         &self.meta
     }
 
     /// reutrns the state of this step
+    #[inline]
     pub fn state(&self) -> &T {
         &self.recording
     }
 }
 
-/// DFescribes a Cancellation token, which may be used to cancel a worker
+/// Describes a Cancellation token, which may be used to cancel a worker
 pub trait Cancellable {
     /// cancel this worker
     fn cancel(&self);
@@ -46,11 +49,13 @@ pub trait SyncQueue<T> {
     fn capacity(&self) -> usize;
 
     /// is the queue empty?
+    #[inline]
     fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
     /// is the queue full?
+    #[inline]
     fn is_full(&self) -> bool {
         self.len() == self.capacity()
     }

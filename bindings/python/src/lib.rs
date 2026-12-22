@@ -1,3 +1,9 @@
+#![allow(
+    clippy::clone_on_copy,
+    clippy::missing_inline_in_public_items,
+    reason = "triggered by pyo3 generated code; inlining across crates is irrelevant for a cdylib"
+)]
+
 use pyo3::{
     prelude::*,
     types::{PyDict, PyTuple},
@@ -120,18 +126,22 @@ impl OracleEvent for GenericResult {
 impl GenericResult {
     #[new]
     #[pyo3(signature = (r))]
+    #[must_use]
     pub fn new(r: u64) -> Self {
         Self(r)
     }
 
+    #[must_use]
     pub fn is_dead(&self) -> bool {
         self == Self::DEAD
     }
 
+    #[must_use]
     pub fn is_accepted(&self) -> bool {
         Self::ACCEPTED.is_some_and(|acc| acc == self)
     }
 
+    #[must_use]
     pub fn raw_score(&self) -> u64 {
         self.0
     }
@@ -144,6 +154,7 @@ pub struct GenericResultInterpretor;
 #[pymethods]
 impl GenericResultInterpretor {
     #[new]
+    #[must_use]
     pub fn new() -> Self {
         Self
     }
@@ -158,7 +169,7 @@ impl SelectionPolicy for GenericResultInterpretor {
 }
 
 #[pymodule]
-fn lib_ramis(py: Python, m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn lib_ramis(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyState>()?;
     m.add_class::<CancelToken>()?;
     m.add_class::<GenericResult>()?;

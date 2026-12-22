@@ -106,7 +106,7 @@ impl Grid {
 
     fn set_state(&mut self, state: &[((usize, usize), u8); TOTAL_PIECES]) {
         for (pos, v) in state {
-            self.map[pos.0][pos.1] = *v
+            self.map[pos.0][pos.1] = *v;
         }
     }
 
@@ -157,11 +157,11 @@ impl Display for Grid {
                 }
                 write!(f, "|")?;
             }
-            writeln!(f)?
+            writeln!(f)?;
         }
 
         for (from, to) in &self.stack {
-            writeln!(f, "{:?} -> {:?}", from, to)?;
+            writeln!(f, "{from:?} -> {to:?}")?;
         }
 
         Ok(())
@@ -186,7 +186,7 @@ fn bfs() {
                     let mut next = positions;
                     next[i].0 = to;
                     if grid.is_finished(&target_grid) {
-                        println!("{}", grid);
+                        println!("{grid}");
                         return;
                     }
                     if !seen.insert(grid.map) {
@@ -276,22 +276,28 @@ pub struct RiddleCancelToken {
 }
 
 impl RiddleCancelToken {
+    #[must_use]
+    #[inline]
     pub fn new() -> Self {
         Self {
             token: CancellationToken::new(),
         }
     }
 
+    #[must_use]
+    #[inline]
     pub fn token(&self) -> &CancellationToken {
         &self.token
     }
 }
 
 impl Cancellable for RiddleCancelToken {
+    #[inline]
     fn cancel(&self) {
         self.token.cancel();
     }
 
+    #[inline]
     fn is_cancelled(&self) -> bool {
         self.token.is_cancelled()
     }
@@ -303,10 +309,12 @@ pub struct RiddlePolicy;
 impl SelectionPolicy for RiddlePolicy {
     type OracleEvent = GenericOracleEvent;
 
+    #[inline]
     fn compare(_a: &Self::OracleEvent, _b: &Self::OracleEvent) -> Ordering {
         Ordering::Equal
     }
 
+    #[inline]
     fn branch_directive(s: &Self::OracleEvent) -> BranchDirective {
         match s {
             GenericOracleEvent::Dead => BranchDirective::Prune,

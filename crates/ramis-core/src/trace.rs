@@ -22,7 +22,7 @@ pub trait DynamicEventReplay: EventReplay {
 pub trait HasLevelStorage {
     /// the storage type. This may be used as storage for arbitrary types in schedulers
     type LevelStorage<T>: AsRef<[T]> + AsMut<[T]>;
-    /// constructs a LevelStorage from the providfed fn
+    /// constructs a `LevelStorage` from the providfed fn
     fn storage_from_fn<T, F>(f: F) -> Self::LevelStorage<T>
     where
         F: FnMut(usize) -> T;
@@ -39,6 +39,7 @@ where
     T: EventReplay + Clone,
     T::EventType: StaticEvent + Clone,
 {
+    #[inline]
     fn children(&self) -> impl Iterator<Item = Self> {
         T::EventType::VARIANTS
             .as_ref()
@@ -68,6 +69,7 @@ pub trait SelectionPolicy {
     fn compare(a: &Self::OracleEvent, b: &Self::OracleEvent) -> Ordering;
 
     /// determines how wether the scheduler should advance into this branch (or its siblings)
+    #[inline]
     fn branch_directive(s: &Self::OracleEvent) -> BranchDirective {
         match s {
             _ if s == <Self::OracleEvent as OracleEvent>::DEAD => BranchDirective::Prune,
@@ -95,7 +97,9 @@ pub enum BranchDirective {
 }
 
 impl BranchDirective {
-    /// combines two BranchDirective's for one branch
+    /// combines two `BranchDirective`'s for one branch
+    #[must_use]
+    #[inline]
     pub fn and_self(self, other: &Self) -> Self {
         match (self, other) {
             (Self::Prune, _) => Self::Prune,
@@ -114,7 +118,9 @@ impl BranchDirective {
         }
     }
 
-    /// combines two BranchDirective's for two sibling branches. This indicates the status of the parent of the combined siblings
+    /// combines two `BranchDirective`'s for two sibling branches. This indicates the status of the parent of the combined siblings
+    #[must_use]
+    #[inline]
     pub fn and_across(self, other: &Self) -> Self {
         match (self, other) {
             (Self::Prune, Self::Prune) => Self::Prune,
@@ -136,6 +142,8 @@ impl BranchDirective {
     }
 
     /// Determines wether this state is ready for advancement
+    #[must_use]
+    #[inline]
     pub fn is_ready(&self) -> bool {
         match self {
             Self::Force => true,

@@ -21,3 +21,6 @@ ramis-core = { workspace = true, features = ["std"] }
 ramis-schedule = { workspace = true, features = ["std"] }
 ramis = { workspace = true, features = ["std"] }
 paste = "1.0.15"
+
+[lints]
+workspace = true

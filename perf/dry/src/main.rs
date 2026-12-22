@@ -18,7 +18,7 @@ use ramis_schedule::StepScheduler;
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
 fn mock_oracle(path: &MockPath) -> bool {
-    std::thread::sleep(std::time::Duration::from_micros(10));
+    thread::sleep(std::time::Duration::from_micros(10));
     let n_true = path.p.iter().filter(|x| x.0).count();
     (n_true + 1) % 2 == 0
 }

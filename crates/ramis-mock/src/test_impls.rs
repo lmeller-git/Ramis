@@ -5,7 +5,7 @@ use core::hint::black_box;
 use ramis_core::StaticEvent;
 use ramis_schedule::StepScheduler;
 
-use super::*;
+use super::{AtomicCancellationToken, Cancellable};
 use crate::{oracle::GenericOracleEvent, path::VecTrace};
 
 // =========================================================================
@@ -14,6 +14,7 @@ use crate::{oracle::GenericOracleEvent, path::VecTrace};
 
 /// Invariant: A scheduler must generate an infinite stream of search paths
 /// if no pruning feedback is supplied to it via `put_result`.
+#[inline]
 pub fn assert_infinite_without_feedback<S, E>()
 where
     E: StaticEvent + Clone,
@@ -35,8 +36,7 @@ where
         let res = scheduler.next(token);
         assert!(
             res.is_ok(),
-            "Frontier dried up at step {} without receiving any dead feedback!",
-            i
+            "Frontier dried up at step {i} without receiving any dead feedback!"
         );
     }
 }
@@ -44,6 +44,7 @@ where
 /// Invariant: If we actively provide pruning feedback (e.g., declaring paths dead),
 /// and the maximum tree depth or variable options are naturally bounded,
 /// the scheduler MUST eventually exhaust the state space and stop returning items.
+#[inline]
 pub fn assert_bounded_termination_with_feedback<S, E>(max_steps: usize)
 where
     E: StaticEvent + Clone,
@@ -76,6 +77,7 @@ where
 
 /// Invariant: Clean interruption behavior. Triggering cancellation on a token
 /// causes internal step evaluations to flag that path as cancelled.
+#[inline]
 pub fn assert_token_cancellation_propagation<S, E>()
 where
     E: StaticEvent + Clone,
@@ -103,6 +105,7 @@ where
 }
 
 /// Invariant: `notify_done()` signals an immediate, unrecoverable shutdown.
+#[inline]
 pub fn assert_notify_done_terminates_immediately<S, E>()
 where
     E: StaticEvent + Clone,
@@ -130,6 +133,7 @@ where
 }
 
 /// N workers concurrently get and put state from the scheduler
+#[inline]
 pub fn mpmc_concurrent<S, E>(workers: usize)
 where
     E: StaticEvent + Clone,
@@ -182,6 +186,7 @@ where
 }
 
 /// N workers concurrently get and put state from the scheduler. Some branches are annotated as Dead.
+#[inline]
 pub fn mpmc_concurrent_pruned<S, E>(workers: usize)
 where
     E: StaticEvent + Clone,

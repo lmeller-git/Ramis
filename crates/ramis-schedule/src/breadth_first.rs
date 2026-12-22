@@ -34,6 +34,8 @@ pub struct RelativePath<E> {
 
 impl<E> RelativePath<E> {
     /// constructs an empty relative path to generation N
+    #[must_use]
+    #[inline]
     pub fn new(generation: u64) -> Self {
         Self {
             generation,
@@ -42,6 +44,7 @@ impl<E> RelativePath<E> {
     }
 
     /// constructs a non-empty relkative path to generation N
+    #[inline]
     pub fn new_from(generation: u64, path: impl Iterator<Item = E>) -> Self {
         Self {
             generation,
@@ -53,14 +56,17 @@ impl<E> RelativePath<E> {
 impl<E: StaticEvent + Clone + Eq> EventReplay for RelativePath<E> {
     type EventType = E;
 
+    #[inline]
     fn push(&mut self, event: Self::EventType) {
         self.path.push(event);
     }
 
+    #[inline]
     fn is_prefix_of(&self, other: &Self) -> bool {
         other.path.starts_with(&self.path)
     }
 
+    #[inline]
     fn extend_with_slice(&mut self, slice: &[Self::EventType]) {
         self.path.extend(slice.iter().cloned());
     }
@@ -85,7 +91,8 @@ where
     C: Cancellable,
     E: HasLevelStorage,
 {
-    /// constructs a new Node in generation N with CancellaitoToken C
+    /// constructs a new Node in generation N with `CancellationToken` C
+    #[inline]
     pub fn new(token: C, generation: u64, parent: Option<Weak<Self>>) -> Self {
         Self {
             subtree: Tree {
@@ -100,6 +107,7 @@ where
     }
 
     /// Walks the entire subtree starting at self, until f stops yielding children
+    #[inline]
     pub fn walk_subtree<F, R>(zelf: Arc<Self>, f: &mut F) -> R
     where
         F: FnMut(Arc<Self>) -> ControlFlow<R, Arc<Self>>,
@@ -114,6 +122,7 @@ where
     }
 
     /// can this node advance into one of it sbranches?
+    #[inline]
     pub fn may_advcance<F>(&self, f: F) -> bool
     where
         F: Fn(&S) -> BranchDirective,
@@ -127,6 +136,7 @@ where
     C: Cancellable,
     E: HasLevelStorage,
 {
+    #[inline]
     fn drop(&mut self) {
         self.token.cancel();
     }
@@ -148,6 +158,7 @@ where
     E: HasLevelStorage,
 {
     /// can the root advance into on of its children?
+    #[inline]
     pub fn may_advcance<F>(&self, f: F) -> bool
     where
         F: Fn(&S) -> BranchDirective,
@@ -161,7 +172,7 @@ where
             match c {
                 None => may_advance = may_advance.and_across(&BranchDirective::Unspecified),
                 Some(c) if c.result.lock().is_none() => {
-                    may_advance = may_advance.and_across(&BranchDirective::Unspecified)
+                    may_advance = may_advance.and_across(&BranchDirective::Unspecified);
                 }
                 Some(c) => {
                     let r = c.result.lock();
@@ -219,6 +230,7 @@ where
     E: HasLevelStorage,
     Q: SyncQueue<ScheduledTask<E, C, S>> + Default,
 {
+    #[inline]
     fn default() -> Self {
         Self::new(T::default())
     }
@@ -230,7 +242,8 @@ where
     E: HasLevelStorage,
     Q: SyncQueue<ScheduledTask<E, C, S>> + Default,
 {
-    /// Constructs a new BFScheduler with the given initial State.
+    /// Constructs a new `BFScheduler` with the given initial State.
+    #[inline]
     pub fn new(state: T) -> Self {
         Self::new_with_queue(state, Q::default())
     }
@@ -242,7 +255,8 @@ where
     E: HasLevelStorage,
     Q: SyncQueue<ScheduledTask<E, C, S>>,
 {
-    /// Constructs a new BFScheduler with the given initial State and queue.
+    /// Constructs a new `BFScheduler` with the given initial State and queue.
+    #[inline]
     pub fn new_with_queue(state: T, queue: Q) -> Self {
         Self {
             current_root: Mutex::new(state),
@@ -272,6 +286,7 @@ where
     type StateInterpretation = S;
 
     // TODO: add depth limit checking. Probably via ZST also.
+    #[inline]
     fn next(&self, token: C) -> Result<ScheduledStep<T, Self::ItemMeta>, StepError<C, A::Error>> {
         // TODO we could recheck generation in the loop and restart if it does not match anymore
         let mut backoff = B::INIT;
@@ -436,6 +451,7 @@ where
         Ok(ScheduledStep::new(state, weak))
     }
 
+    #[inline]
     fn put_result(&self, path: ScheduledStep<T, Self::ItemMeta>, event: Self::StateInterpretation) {
         _ = self
             .pending
@@ -586,6 +602,7 @@ where
         }
     }
 
+    #[inline]
     fn notify_done(&self) {
         let tasks_guard = self.tasks.lock();
         let _serialize_next = self.current_root.lock();
@@ -601,6 +618,7 @@ where
             .for_each(|ele| *ele = None);
     }
 
+    #[inline]
     fn is_cancelled(&self, item: &ScheduledStep<T, Self::ItemMeta>) -> bool {
         item.meta()
             .upgrade()

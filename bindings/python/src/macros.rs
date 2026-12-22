@@ -5,7 +5,7 @@ macro_rules! generate_bfs_bindings {
         #[allow(clippy::type_complexity)]
         #[pyclass(from_py_object)]
         #[derive(Clone, Debug)]
-        pub struct $step_name(
+        pub(crate) struct $step_name(
             pub(crate)  Option<
                 ScheduledStep<
                     $state,
@@ -16,7 +16,7 @@ macro_rules! generate_bfs_bindings {
 
         // Scheduler
         #[pyclass]
-        pub struct $bfs_name {
+        pub(crate) struct $bfs_name {
             pub(crate) raw: BFS<$domain, PyCancelToken>,
         }
 
@@ -24,7 +24,10 @@ macro_rules! generate_bfs_bindings {
         #[pymethods]
         impl $bfs_name {
             #[pyo3(signature = (cancel_token))]
-            pub fn next(&self, cancel_token: Py<CancelToken>) -> PyResult<Option<$step_name>> {
+            pub(crate) fn next(
+                &self,
+                cancel_token: Py<CancelToken>,
+            ) -> PyResult<Option<$step_name>> {
                 Ok(
                     <Self as StepScheduler<$state, PyCancelToken, $crate::PyError>>::next(
                         self,
@@ -36,7 +39,11 @@ macro_rules! generate_bfs_bindings {
             }
 
             #[pyo3(signature = (step, result))]
-            pub fn put_result(&self, mut step: PyRefMut<$step_name>, result: GenericResult) {
+            pub(crate) fn put_result(
+                &self,
+                mut step: PyRefMut<'_, $step_name>,
+                result: GenericResult,
+            ) {
                 <Self as StepScheduler<$state, PyCancelToken, $crate::PyError>>::put_result(
                     self,
                     step.0.take().unwrap(),
@@ -44,12 +51,12 @@ macro_rules! generate_bfs_bindings {
                 );
             }
 
-            pub fn notify_done(&self) {
+            pub(crate) fn notify_done(&self) {
                 <Self as StepScheduler<$state, PyCancelToken, $crate::PyError>>::notify_done(self);
             }
 
             #[pyo3(signature = (item))]
-            pub fn is_cancelled(&self, item: PyRef<$step_name>) -> bool {
+            pub(crate) fn is_cancelled(&self, item: PyRef<'_, $step_name>) -> bool {
                 item.0.as_ref().is_some_and(|item| {
                     <Self as StepScheduler<$state, PyCancelToken, $crate::PyError>>::is_cancelled(
                         self, item,

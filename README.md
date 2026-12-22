@@ -1,7 +1,7 @@
 [![Codecov](https://codecov.io/github/lmeller-git/Ramis/coverage.svg?branch=main)](https://codecov.io/gh/lmeller-git/Ramis)
 ![CI Test](https://github.com/lmeller-git/Ramis/actions/workflows/test.yml/badge.svg?branch=main)
 ![Safety Test](https://github.com/lmeller-git/Ramis/actions/workflows/safety.yml/badge.svg?branch=main)
-![no_std Test](https://github.com/lmeller-git/Ramis/actions/workflows/nostd.yml/badge.svg?branch=main)
+![no-std Test](https://github.com/lmeller-git/Ramis/actions/workflows/nostd.yml/badge.svg?branch=main)
 
 # Ramis
 

@@ -20,9 +20,9 @@ macro_rules! define_nary_topologies {
             $(
                 #[pyclass(from_py_object)]
                 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-                pub struct [<NAryEvent $val>] {
+                pub(crate) struct [<NAryEvent $val>] {
                     #[pyo3(get)]
-                    pub index: usize,
+                    pub(crate) index: usize,
                 }
 
                 impl ramis_core::HasLevelStorage for [<NAryEvent $val>] {
@@ -48,7 +48,7 @@ macro_rules! define_nary_topologies {
                     };
                 }
 
-                pub struct [<NAryTreeSearch $val>];
+                pub(crate) struct [<NAryTreeSearch $val>];
 
                 impl SearchDomain for [<NAryTreeSearch $val>] {
                     type Algorithm = PyAlgorithm;
@@ -67,7 +67,7 @@ macro_rules! define_nary_topologies {
                 #[pymethods]
                 impl [<NAryBFS $val>] {
                     #[getter]
-                    pub fn branching_factor(&self) -> usize {
+                    pub(crate) fn branching_factor(&self) -> usize {
                         $val
                     }
                 }
@@ -75,7 +75,7 @@ macro_rules! define_nary_topologies {
                 #[pymethods]
                 impl [<NAryBFSStep $val>] {
                     #[getter]
-                    pub fn state(&self) -> &Py<PyState> {
+                    pub(crate) fn state(&self) -> &Py<PyState> {
                         &self.0.as_ref().map(|step| step.state()).unwrap().0
                     }
                 }
@@ -91,7 +91,7 @@ define_nary_topologies!(0, 1, 2, 3, 4, 5, 6, 7, 8, 16, 32, 64, 128, 255);
 
 #[pyfunction]
 #[pyo3(signature = (branching_factor, state))]
-pub fn create_nary_scheduler(
+pub(crate) fn create_nary_scheduler(
     py: Python<'_>,
     branching_factor: usize,
     state: Py<PyState>,

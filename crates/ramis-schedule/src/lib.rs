@@ -35,16 +35,16 @@ pub enum StepError<C, E> {
 pub trait StepScheduler<T, C, E> {
     /// The type of Oracle events respected by thsi scheduler
     type StateInterpretation;
-    /// the type of metadata used to identify ScheduledSteps
+    /// the type of metadata used to identify `ScheduledSteps`
     type ItemMeta;
 
-    /// returns the next ScheduledStep. This method only errs if the seqarch space is empty, the scheduler was killed or the algorithm failed on this state.
+    /// returns the next `ScheduledStep`. This method only errs if the seqarch space is empty, the scheduler was killed or the algorithm failed on this state.
     fn next(&self, token: C) -> Result<ScheduledStep<T, Self::ItemMeta>, StepError<C, E>>;
-    /// returns a ScheduledStep along with the oracles interpretation of it back to teh scheduler
+    /// returns a `ScheduledStep` along with the oracles interpretation of it back to teh scheduler
     fn put_result(&self, path: ScheduledStep<T, Self::ItemMeta>, event: Self::StateInterpretation);
     /// signals to the scheduler that the algorithm is done
     fn notify_done(&self);
-    /// checks wether the worker associated with a ScheduledStep has been cancelled. This is different from calling is_cancelled() on the workers CancellationToken, because the scheduler may cancel the worker in opther ways also
+    /// checks wether the worker associated with a `ScheduledStep` has been cancelled. This is different from calling `is_cancelled()` on the workers `CancellationToken`, because the scheduler may cancel the worker in opther ways also
     fn is_cancelled(&self, item: &ScheduledStep<T, Self::ItemMeta>) -> bool;
 }
 

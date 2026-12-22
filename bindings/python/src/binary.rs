@@ -23,7 +23,7 @@ generate_static_event!(
     }
 );
 
-pub struct BinaryTreeSearch;
+pub(crate) struct BinaryTreeSearch;
 
 impl SearchDomain for BinaryTreeSearch {
     type Algorithm = PyAlgorithm;
@@ -36,7 +36,7 @@ generate_bfs_bindings!(BinaryBFS, BinaryBFSStep, BinaryTreeSearch, PyStateWrappe
 
 #[pymethods]
 impl BinaryBFSStep {
-    pub fn state(&self) -> &Py<PyState> {
+    pub(crate) fn state(&self) -> &Py<PyState> {
         &self.0.as_ref().map(|step| step.state()).unwrap().0
     }
 }
@@ -45,7 +45,7 @@ impl BinaryBFSStep {
 impl BinaryBFS {
     #[new]
     #[pyo3(signature = (state))]
-    pub fn new(state: Py<PyState>) -> Self {
+    pub(crate) fn new(state: Py<PyState>) -> Self {
         Self {
             raw: BFS::new(PyStateWrapper(state)),
         }

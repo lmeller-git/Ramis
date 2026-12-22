@@ -2,7 +2,7 @@ use std::{sync::Arc, time::Instant};
 
 use dry::{MockEvent, MockPath, PushAlgorithm};
 use ramis::{schedule::BoundedBFS, traits::SearchDomain};
-use reduce::*;
+use reduce::{CRITICAL_TOKENS, MINIMAL, MockCancelToken, MockResultInterpretor, run_worker};
 
 struct ReductionAlgorithm;
 
@@ -39,9 +39,9 @@ async fn main() {
     }
 
     println!("Starting Concurrent Minimizer Benchmark...");
-    println!("Workers: {}", num_workers);
-    println!("Query Length: {}", query_len);
-    println!("Base query: {:?}", base_query);
+    println!("Workers: {num_workers}");
+    println!("Query Length: {query_len}");
+    println!("Base query: {base_query:?}");
 
     let start_time = Instant::now();
     let mut handles = Vec::new();

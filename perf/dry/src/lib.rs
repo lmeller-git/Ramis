@@ -32,10 +32,12 @@ pub struct MockPath {
 impl EventReplay for MockPath {
     type EventType = MockEvent;
 
+    #[inline]
     fn push(&mut self, event: Self::EventType) {
         self.p.push_back(event);
     }
 
+    #[inline]
     fn is_prefix_of(&self, other: &Self) -> bool {
         if self.p.len() > other.p.len() {
             return false;
@@ -44,6 +46,7 @@ impl EventReplay for MockPath {
         self.p.iter().zip(other.p.iter()).all(|(a, b)| a == b)
     }
 
+    #[inline]
     fn extend_with_slice(&mut self, slice: &[Self::EventType]) {
         self.p.extend(slice.iter().cloned());
     }
@@ -55,6 +58,7 @@ pub struct MockEvent(pub bool);
 impl HasLevelStorage for MockEvent {
     type LevelStorage<T> = [T; 2];
 
+    #[inline]
     fn storage_from_fn<T, F>(f: F) -> Self::LevelStorage<T>
     where
         F: FnMut(usize) -> T,
@@ -80,6 +84,7 @@ pub struct BooleanAcceptor;
 impl SelectionPolicy for BooleanAcceptor {
     type OracleEvent = MockInterpretation;
 
+    #[inline]
     fn compare(a: &MockInterpretation, b: &MockInterpretation) -> std::cmp::Ordering {
         a.cmp(b)
     }
@@ -91,23 +96,29 @@ pub struct MockCancelToken {
 }
 
 impl MockCancelToken {
+    #[must_use]
+    #[inline]
     pub fn new() -> Self {
         Self {
             is_cancelled: Arc::new(AtomicBool::new(false)),
         }
     }
 
+    #[must_use]
+    #[inline]
     pub fn is_cancelled(&self) -> bool {
         self.is_cancelled.load(std::sync::atomic::Ordering::Acquire)
     }
 }
 
 impl Cancellable for MockCancelToken {
+    #[inline]
     fn cancel(&self) {
         self.is_cancelled
             .store(true, std::sync::atomic::Ordering::Release);
     }
 
+    #[inline]
     fn is_cancelled(&self) -> bool {
         self.is_cancelled.load(std::sync::atomic::Ordering::Acquire)
     }
@@ -118,6 +129,7 @@ pub struct PushAlgorithm;
 impl Algorithm<MockPath, MockEvent> for PushAlgorithm {
     type Error = ();
 
+    #[inline]
     fn step(state: &mut MockPath, event: MockEvent) -> Result<(), Self::Error> {
         state.push(event);
         Ok(())

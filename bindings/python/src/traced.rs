@@ -15,11 +15,11 @@ use crate::{
 
 #[pyclass(from_py_object)]
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
-pub struct Trace(Vec<TraceEvent>);
+pub(crate) struct Trace(Vec<TraceEvent>);
 
 #[pymethods]
 impl Trace {
-    pub fn to_list(&self) -> Vec<TraceEventType> {
+    pub(crate) fn to_list(&self) -> Vec<TraceEventType> {
         self.0.iter().map(|item| item.0).collect()
     }
 
@@ -38,7 +38,7 @@ impl Trace {
 type TraceEventType = bool;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Hash)]
-pub struct TraceEvent(TraceEventType);
+pub(crate) struct TraceEvent(TraceEventType);
 
 impl From<TraceEventType> for TraceEvent {
     fn from(value: TraceEventType) -> Self {
@@ -61,7 +61,7 @@ impl StaticEvent for TraceEvent {
     const VARIANTS: &'static Self::LevelStorage<Self> = &[Self(true), Self(false)];
 }
 
-pub struct PushAlgorithm;
+pub(crate) struct PushAlgorithm;
 
 impl Algorithm<Trace, TraceEvent> for PushAlgorithm {
     type Error = ();
@@ -72,7 +72,7 @@ impl Algorithm<Trace, TraceEvent> for PushAlgorithm {
     }
 }
 
-pub struct TracedAlgoDomain;
+pub(crate) struct TracedAlgoDomain;
 
 impl SearchDomain for TracedAlgoDomain {
     type Algorithm = PushAlgorithm;
@@ -85,7 +85,7 @@ generate_bfs_bindings!(TracedBFS, TracedStep, TracedAlgoDomain, Trace);
 
 #[pymethods]
 impl TracedStep {
-    pub fn path(&self) -> Trace {
+    pub(crate) fn path(&self) -> Trace {
         self.0.as_ref().map(|step| step.state().clone()).unwrap()
     }
 }
@@ -93,7 +93,7 @@ impl TracedStep {
 #[pymethods]
 impl TracedBFS {
     #[new]
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             raw: BFS::default(),
         }

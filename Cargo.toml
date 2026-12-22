@@ -21,11 +21,12 @@ repository = "https://github.com/lmeller-git/Ramis"
 [workspace.dependencies]
 ramis-core = { path = "./crates/ramis-core" }
 ramis-schedule = { path = "./crates/ramis-schedule" }
-ramis-mock = { path = "crates/ramis-mock" }
 ramis = { path = "crates/ramis" }
 lock_api = "0.4.14"
 
 [workspace.lints.rust]
+unknown_lints = "allow"
+unexpected_cfgs = { level = "allow", check-cfg = ['cfg(loom)', 'cfg(shuttle)'] }
 rust_2018_idioms = { level = "warn", priority = -1 }
 unnameable_types = "warn"
 unreachable_pub = "warn"
@@ -53,7 +54,6 @@ filter_map_next = "warn"
 flat_map_option = "warn"
 float_cmp_const = "warn"
 fn_params_excessive_bools = "warn"
-from_iter_instead_of_collect = "warn"
 if_same_then_else = "allow"
 implicit_clone = "warn"
 imprecise_flops = "warn"
@@ -70,6 +70,8 @@ lossy_float_literal = "warn"
 macro_use_imports = "warn"
 mem_forget = "warn"
 mutex_integer = "warn"
+must_use_candidate = "warn"
+missing_inline_in_public_items = "warn"
 needless_continue = "allow"
 needless_for_each = "warn"
 negative_feature_names = "warn"
@@ -93,6 +95,6 @@ uninlined_format_args = "warn"
 verbose_file_reads = "warn"
 wildcard_imports = "warn"
 zero_sized_map_values = "warn"
-alloc_instead_of_core = "warn"
-std_instead_of_alloc = "warn"
-std_instead_of_core = "warn"
+
+disallowed_modules = "warn"
+
