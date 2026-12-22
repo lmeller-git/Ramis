@@ -755,3 +755,33 @@ where
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    ramis_core::generate_static_event!(
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        enum Event {
+            A,
+            B,
+        }
+    );
+
+    #[test]
+    fn relative_path_replay() {
+        let mut path = RelativePath::new(3);
+        path.push(Event::A);
+        let prefix = path.clone();
+        path.extend_with_slice(&[Event::B, Event::A]);
+
+        assert_eq!(
+            path,
+            RelativePath::new_from(3, [Event::A, Event::B, Event::A].into_iter())
+        );
+        assert!(prefix.is_prefix_of(&path));
+        assert!(path.is_prefix_of(&path));
+        assert!(!path.is_prefix_of(&prefix));
+        assert!(!RelativePath::new_from(3, once(Event::B)).is_prefix_of(&path));
+    }
+}

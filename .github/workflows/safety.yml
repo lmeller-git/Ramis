@@ -103,6 +103,6 @@ jobs:
         with:
           toolchain: stable
       - name: cargo test shuttle
-        run: cargo test --release -p ramis
+        run: cargo test --release -p ramis --features bounded
         env:
           RUSTFLAGS: "--cfg shuttle"

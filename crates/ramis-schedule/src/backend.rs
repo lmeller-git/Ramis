@@ -152,3 +152,79 @@ pub mod bounded {
         }
     }
 }
+
+// shuttles mutexes only work inside of a shuttle execution
+#[cfg(not(any(shuttle, loom)))]
+#[cfg(test)]
+mod tests {
+    use alloc::vec::Vec;
+
+    use super::*;
+
+    fn drain(queue: &impl SyncQueue<usize>) -> Vec<usize> {
+        core::iter::from_fn(|| queue.pop()).collect()
+    }
+
+    /// Everything all queues have in common. `queue` must be empty and take at least 3 items.
+    fn check_queue(queue: &impl SyncQueue<usize>) {
+        assert!(queue.is_empty());
+        assert!(!queue.is_full());
+        assert_eq!(queue.len(), 0);
+        assert_eq!(queue.pop(), None);
+
+        for i in 0..3 {
+            assert_eq!(queue.len(), i);
+            assert_eq!(queue.push(i), Ok(()));
+            assert!(!queue.is_empty());
+        }
+        assert_eq!(queue.pop(), Some(0));
+        queue.force_push(3);
+        assert_eq!(queue.len(), 3);
+        assert_eq!(drain(queue), [1, 2, 3]);
+
+        _ = queue.push(4);
+        queue.clear();
+        assert!(queue.is_empty());
+        assert_eq!(queue.pop(), None);
+    }
+
+    #[test]
+    fn locked_vec_deque() {
+        check_queue(&LockedVecDeque::new());
+
+        let queue = LockedVecDeque::with_capacity(10);
+        assert!(queue.as_ref().lock().capacity() >= 10);
+        check_queue(&queue);
+
+        // grows on demand
+        for i in 0..100 {
+            assert!(!queue.is_full());
+            assert_eq!(queue.push(i), Ok(()));
+        }
+        assert_eq!(queue.capacity(), usize::MAX);
+        assert_eq!(queue.len(), 100);
+    }
+
+    #[cfg(feature = "bounded")]
+    #[test]
+    fn nblfq() {
+        // the schedulers rely on the capacity being exact
+        for capacity in [3, 4, 9, 100] {
+            let queue = bounded::NBLFQ::new(capacity);
+            assert_eq!(queue.capacity(), capacity);
+            check_queue(&queue);
+
+            for i in 0..capacity {
+                assert!(!queue.is_full());
+                assert_eq!(queue.push(i), Ok(()));
+            }
+            assert!(queue.is_full());
+            assert_eq!(queue.push(capacity), Err(capacity));
+            assert_eq!(queue.len(), capacity);
+
+            // replaces the oldest item
+            queue.force_push(capacity);
+            assert_eq!(drain(&queue), (1..=capacity).collect::<Vec<_>>());
+        }
+    }
+}

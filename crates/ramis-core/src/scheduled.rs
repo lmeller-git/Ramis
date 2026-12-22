@@ -70,3 +70,44 @@ pub trait BackOff {
     /// reset whatever internal state may need to be reset after soem steps
     fn reset(&mut self);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::SyncQueue;
+
+    /// Reports a length and a capacity
+    struct Fixed(usize, usize);
+
+    impl SyncQueue<()> for Fixed {
+        fn push(&self, (): ()) -> Result<(), ()> {
+            unimplemented!()
+        }
+
+        fn pop(&self) -> Option<()> {
+            unimplemented!()
+        }
+
+        fn force_push(&self, (): ()) {
+            unimplemented!()
+        }
+
+        fn clear(&self) {
+            unimplemented!()
+        }
+
+        fn len(&self) -> usize {
+            self.0
+        }
+
+        fn capacity(&self) -> usize {
+            self.1
+        }
+    }
+
+    #[test]
+    fn sync_queue_defaults() {
+        assert!(Fixed(0, 2).is_empty() && !Fixed(0, 2).is_full());
+        assert!(!Fixed(1, 2).is_empty() && !Fixed(1, 2).is_full());
+        assert!(!Fixed(2, 2).is_empty() && Fixed(2, 2).is_full());
+    }
+}

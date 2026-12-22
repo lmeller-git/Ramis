@@ -1,0 +1,11 @@
+# Used by `cargo mutants`, see also `just mutants`.
+
+all_features = true
+# the schedulers are mostly tested through the public API in ramis
+test_package = ["ramis", "ramis-core", "ramis-schedule"]
+# a broken scheduler usually hangs
+timeout_multiplier = 5.0
+minimum_test_timeout = 15.0
+
+# thin wrappers selected by cfg, most of them are not even compiled in a normal build
+exclude_globs = ["crates/ramis-core/src/sync.rs"]

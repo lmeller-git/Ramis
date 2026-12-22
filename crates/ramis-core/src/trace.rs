@@ -194,3 +194,49 @@ macro_rules! generate_static_event {
         }
     };
 }
+
+#[cfg(test)]
+mod tests {
+    use alloc::{vec, vec::Vec};
+
+    use super::*;
+
+    generate_static_event!(
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        enum Event {
+            A,
+            B,
+        }
+    );
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct Trace(Vec<Event>);
+
+    impl EventReplay for Trace {
+        type EventType = Event;
+
+        fn push(&mut self, event: Event) {
+            self.0.push(event);
+        }
+
+        fn is_prefix_of(&self, other: &Self) -> bool {
+            other.0.starts_with(&self.0)
+        }
+
+        fn extend_with_slice(&mut self, slice: &[Event]) {
+            self.0.extend_from_slice(slice);
+        }
+    }
+
+    #[test]
+    fn children_are_one_step_deeper() {
+        let children: Vec<_> = Trace(vec![Event::B]).children().collect();
+        assert_eq!(
+            children,
+            [
+                Trace(vec![Event::B, Event::A]),
+                Trace(vec![Event::B, Event::B])
+            ]
+        );
+    }
+}
