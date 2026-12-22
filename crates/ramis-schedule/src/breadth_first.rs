@@ -656,6 +656,8 @@ where
                     drop(strong.subtree.take_children());
                 }
                 self.pending.fetch_sub(1, Ordering::Release);
+                // this may have been the last result the root was waiting for
+                while self.try_advance_root() {}
                 return Err(StepError::Algorithmic((token, e)));
             }
         }

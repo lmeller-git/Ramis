@@ -1,9 +1,9 @@
 #[macro_export]
 macro_rules! generate_bfs_bindings {
-    ($bfs_name:ident, $step_name:ident, $domain:ty, $state:ty) => {
+    ($bfs_name:ident, $step_name:ident, $domain:ty, $state:ty $(, $option:ident)*) => {
         // ScheduledStep wrapper
         #[allow(clippy::type_complexity)]
-        #[pyclass(from_py_object)]
+        #[pyclass(from_py_object $(, $option)*)]
         #[derive(Clone, Debug)]
         pub(crate) struct $step_name(
             pub(crate)  Option<
@@ -15,7 +15,7 @@ macro_rules! generate_bfs_bindings {
         );
 
         // Scheduler
-        #[pyclass]
+        #[pyclass($($option),*)]
         pub(crate) struct $bfs_name {
             pub(crate) raw: BFS<$domain, PyCancelToken>,
         }
@@ -30,15 +30,15 @@ macro_rules! generate_bfs_bindings {
                 &self,
                 py: Python<'_>,
                 cancel_token: Py<CancelToken>,
-            ) -> PyResult<Option<$step_name>> {
+            ) -> PyResult<$step_name> {
                 let token = PyCancelToken(cancel_token.into());
-                Ok(py.detach(|| {
+                py.detach(|| {
                     <Self as StepScheduler<$state, PyCancelToken, $crate::PyError>>::next(
                         self, token,
                     )
-                    .ok()
-                    .map(|step| $step_name(Some(step)))
-                }))
+                })
+                .map(|step| $step_name(Some(step)))
+                .map_err($crate::error::into_py_err)
             }
 
             #[pyo3(signature = (step, result))]
@@ -47,13 +47,14 @@ macro_rules! generate_bfs_bindings {
                 py: Python<'_>,
                 mut step: PyRefMut<'_, $step_name>,
                 result: GenericResult,
-            ) {
-                let step = step.0.take().unwrap();
+            ) -> PyResult<()> {
+                let step = step.0.take().ok_or_else($crate::error::step_consumed)?;
                 py.detach(|| {
                     <Self as StepScheduler<$state, PyCancelToken, $crate::PyError>>::put_result(
                         self, step, result,
                     );
                 });
+                Ok(())
             }
 
             pub(crate) fn notify_done(&self, py: Python<'_>) {

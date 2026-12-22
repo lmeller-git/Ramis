@@ -32,12 +32,19 @@ impl SearchDomain for BinaryTreeSearch {
     type State = PyStateWrapper;
 }
 
-generate_bfs_bindings!(BinaryBFS, BinaryBFSStep, BinaryTreeSearch, PyStateWrapper);
+generate_bfs_bindings!(
+    BinaryBFS,
+    BinaryBFSStep,
+    BinaryTreeSearch,
+    PyStateWrapper,
+    generic
+);
 
 #[pymethods]
 impl BinaryBFSStep {
-    pub(crate) fn state(&self) -> &Py<PyState> {
-        &self.0.as_ref().map(|step| step.state()).unwrap().0
+    pub(crate) fn state(&self) -> PyResult<&Py<PyState>> {
+        let step = self.0.as_ref().ok_or_else(crate::error::step_consumed)?;
+        Ok(&step.state().0)
     }
 }
 

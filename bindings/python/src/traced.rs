@@ -64,7 +64,7 @@ impl StaticEvent for TraceEvent {
 pub(crate) struct PushAlgorithm;
 
 impl Algorithm<Trace, TraceEvent> for PushAlgorithm {
-    type Error = ();
+    type Error = crate::PyError;
 
     fn step(state: &mut Trace, event: TraceEvent) -> Result<(), Self::Error> {
         state.0.push(event);
@@ -85,8 +85,9 @@ generate_bfs_bindings!(TracedBFS, TracedStep, TracedAlgoDomain, Trace);
 
 #[pymethods]
 impl TracedStep {
-    pub(crate) fn path(&self) -> Trace {
-        self.0.as_ref().map(|step| step.state().clone()).unwrap()
+    pub(crate) fn path(&self) -> PyResult<Trace> {
+        let step = self.0.as_ref().ok_or_else(crate::error::step_consumed)?;
+        Ok(step.state().clone())
     }
 }
 

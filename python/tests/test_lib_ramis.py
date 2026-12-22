@@ -2,21 +2,16 @@ import subprocess
 import sys
 
 import pytest
-from typing import override, TYPE_CHECKING
-from lib_ramis import PyState, CancelToken, GenericResult
+from typing import override
+from lib_ramis import Busy, CancelToken, GenericResult, PyState, StepError, Terminated
 from lib_ramis.binary import BinaryEvent, BinaryBFS
-from lib_ramis.nary import create_nary_scheduler
+from lib_ramis.nary import NAryEvent, create_nary_scheduler
 from lib_ramis.traced import Trace, TracedBFS
 
 # --- 1. Mock Subclasses for Testing ---
 
-if TYPE_CHECKING:
-    CounterStateBase = PyState[BinaryEvent]
-else:
-    CounterStateBase = PyState
 
-
-class CounterState(CounterStateBase):
+class CounterState(PyState[BinaryEvent]):
     """A custom state that tracks a counter based on Binary events."""
 
     def __init__(self, value: int):
@@ -86,7 +81,6 @@ def test_bfs_scheduler_loop():
     scheduler = BinaryBFS(initial_state)
 
     step1 = scheduler.next(token)
-    assert step1 is not None
 
     state1 = step1.state()
     assert isinstance(state1, CounterState)
@@ -96,7 +90,6 @@ def test_bfs_scheduler_loop():
     scheduler.put_result(step1, GenericResult(1))
 
     step2 = scheduler.next(token)
-    assert step2 is not None
 
     state2: CounterState = step2.state()
     assert state2.value in (1, -1)
@@ -117,13 +110,11 @@ def test_bfs_cancellation():
 
     token.cancel()
 
-    result = scheduler.next(token)
-    assert result is not None
+    _ = scheduler.next(token)
 
     scheduler.notify_done()
-    next_step = scheduler.next(token)
-
-    assert next_step is None
+    with pytest.raises(Terminated):
+        _ = scheduler.next(token)
 
 
 _CONCURRENT_CANCEL_SCRIPT = """
@@ -152,7 +143,7 @@ accept = GenericResult(2**64 - 1)
 worker = threading.Thread(target=scheduler.put_result, args=(steps[0], accept))
 worker.start()
 assert cancelling.wait(5)
-assert scheduler.next(SlowToken()) is not None
+scheduler.next(SlowToken())
 worker.join()
 """
 
@@ -174,7 +165,6 @@ def test_traced_bfs_scheduler_loop():
     scheduler = TracedBFS()
 
     step1 = scheduler.next(token)
-    assert step1 is not None
 
     trace1 = step1.path()
     assert isinstance(trace1, Trace)
@@ -186,7 +176,6 @@ def test_traced_bfs_scheduler_loop():
     scheduler.put_result(step1, GenericResult(1))
 
     step2 = scheduler.next(token)
-    assert step2 is not None
 
     trace2 = step2.path()
     list2 = trace2.to_list()
@@ -200,15 +189,7 @@ def test_traced_bfs_scheduler_loop():
     scheduler.notify_done()
 
 
-if TYPE_CHECKING:
-    from lib_ramis.nary import NAryEvent
-
-    NAryCounterStateBase = PyState[NAryEvent]
-else:
-    NAryCounterStateBase = PyState
-
-
-class NAryCounterState(NAryCounterStateBase):
+class NAryCounterState(PyState[NAryEvent]):
     """A custom state that tracks path decisions via the NAryEvent index."""
 
     def __init__(self, value: int):
@@ -216,7 +197,7 @@ class NAryCounterState(NAryCounterStateBase):
         self.value: int = value
 
     @override
-    def step(self, event: "NAryEvent") -> NAryCounterState:
+    def step(self, event: NAryEvent) -> NAryCounterState:
         assert hasattr(event, "index")
         return NAryCounterState(self.value + event.index)
 
@@ -238,7 +219,6 @@ def test_nary_scheduler_loop():
     assert scheduler.branching_factor == branching_factor
 
     step1 = scheduler.next(token)
-    assert step1 is not None
     assert hasattr(step1, "state")
 
     state = step1.state
@@ -248,7 +228,6 @@ def test_nary_scheduler_loop():
     scheduler.put_result(step1, GenericResult(42))
 
     step2 = scheduler.next(token)
-    assert step2 is not None
 
     state2 = step2.state
     assert state2.value < 10 + 2 * branching_factor
@@ -259,7 +238,8 @@ def test_nary_scheduler_loop():
 
     scheduler.notify_done()
 
-    assert scheduler.next(token) is None
+    with pytest.raises(Terminated):
+        _ = scheduler.next(token)
 
 
 def test_nary_scheduler_invalid_branching_factor():
@@ -268,3 +248,92 @@ def test_nary_scheduler_invalid_branching_factor():
 
     with pytest.raises(ValueError, match="Unsupported branching factor: 999"):
         _ = create_nary_scheduler(999, initial_state)
+
+
+def test_busy_until_pending_results_are_in():
+    scheduler = BinaryBFS(CounterState(0))
+    # two children of the root, followed by those of the first one
+    first, *others = [scheduler.next(SimpleToken()) for _ in range(4)]
+    for step in others:
+        scheduler.put_result(step, GenericResult(0))
+
+    with pytest.raises(Busy) as error:
+        _ = scheduler.next(SimpleToken())
+    assert isinstance(error.value, StepError)
+
+    scheduler.put_result(first, GenericResult(0))
+    with pytest.raises(Terminated) as error:
+        _ = scheduler.next(SimpleToken())
+    assert isinstance(error.value, StepError)
+
+
+class FailingState(CounterState):
+    """Can only be decremented"""
+
+    @override
+    def step(self, event: BinaryEvent) -> "FailingState":
+        if event == BinaryEvent.Yes:
+            raise ValueError("cannot increment")
+        return FailingState(self.value - 1)
+
+
+def test_exception_in_step_is_raised_and_discards_branch():
+    scheduler = BinaryBFS(FailingState(0))
+    scheduler.put_result(scheduler.next(SimpleToken()), GenericResult(1))
+
+    with pytest.raises(ValueError, match="cannot increment"):
+        _ = scheduler.next(SimpleToken())
+
+    # the only other branch was evaluated already, so the search continues from there
+    assert scheduler.root_state().value == -1
+    assert scheduler.next(SimpleToken()).state().value == -2
+
+
+def test_step_must_return_a_state():
+    class InvalidState(CounterState):
+        @override
+        def step(self, event: BinaryEvent) -> "InvalidState":
+            return 42  # pyright: ignore[reportReturnType]
+
+    with pytest.raises(TypeError):
+        _ = BinaryBFS(InvalidState(0)).next(SimpleToken())
+
+
+def test_exception_in_token_is_unraisable(monkeypatch: pytest.MonkeyPatch):
+    errors: list[str] = []
+    monkeypatch.setattr(sys, "unraisablehook", lambda args: errors.append(str(args.exc_value)))
+
+    class BrokenToken(CancelToken):
+        @override
+        def cancel(self) -> None:
+            raise ValueError("cancel")
+
+        @override
+        def is_cancelled(self) -> bool:
+            raise ValueError("is_cancelled")
+
+    scheduler = BinaryBFS(CounterState(0))
+    step = scheduler.next(BrokenToken())
+
+    assert not scheduler.is_cancelled(step)
+    assert errors == ["is_cancelled"]
+
+    scheduler.notify_done()
+    assert errors == ["is_cancelled", "cancel"]
+
+
+def test_step_cannot_be_used_after_put_result():
+    scheduler = BinaryBFS(CounterState(0))
+    step = scheduler.next(SimpleToken())
+    scheduler.put_result(step, GenericResult(1))
+
+    with pytest.raises(RuntimeError, match="already handed back"):
+        scheduler.put_result(step, GenericResult(1))
+    with pytest.raises(RuntimeError, match="already handed back"):
+        _ = step.state()
+
+
+def test_generic_at_runtime():
+    assert PyState[BinaryEvent].__origin__ is PyState  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+    assert BinaryBFS[CounterState](CounterState(1)).root_state().value == 1
+    assert CounterState.__mro__[1] is PyState

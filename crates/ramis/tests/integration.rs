@@ -285,6 +285,43 @@ mod tests {
             assert_cancels_without_lock(|scheduler, _| scheduler.notify_done());
         }
 
+        struct RightFails;
+
+        impl Algorithm<VecTrace<TernaryBranch>, TernaryBranch> for RightFails {
+            type Error = ();
+
+            fn step(state: &mut VecTrace<TernaryBranch>, event: TernaryBranch) -> Result<(), ()> {
+                if event == TernaryBranch::Right {
+                    return Err(());
+                }
+                TraceRecorder::step(state, event)
+            }
+        }
+
+        struct FailingDomain;
+
+        impl SearchDomain for FailingDomain {
+            type Algorithm = RightFails;
+            type Event = TernaryBranch;
+            type Policy = HeuristicPolicy;
+            type State = VecTrace<TernaryBranch>;
+        }
+
+        /// If the last missing sibling fails to step, the root must advance into one of the others.
+        #[test]
+        fn failed_step_advances_root() {
+            let scheduler = BFS::<FailingDomain, AtomicCancellationToken>::default();
+            let next = || scheduler.next(AtomicCancellationToken::default());
+
+            let left = next().unwrap();
+            let accepted = left.state().clone();
+            scheduler.put_result(left, GenericOracleEvent::Alive(0));
+            scheduler.put_result(next().unwrap(), GenericOracleEvent::Dead);
+            assert!(matches!(next(), Err(StepError::Algorithmic(_))));
+
+            assert_eq!(scheduler.root_state(), accepted);
+        }
+
         /// The root state is the last accepted state, no matter what was explored below it.
         #[test]
         fn root_state_is_result() {

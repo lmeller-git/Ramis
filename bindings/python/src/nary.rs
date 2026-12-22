@@ -79,8 +79,9 @@ macro_rules! define_nary_topologies {
                 #[pymethods]
                 impl [<NAryBFSStep $val>] {
                     #[getter]
-                    pub(crate) fn state(&self) -> &Py<PyState> {
-                        &self.0.as_ref().map(|step| step.state()).unwrap().0
+                    pub(crate) fn state(&self) -> PyResult<&Py<PyState>> {
+                        let step = self.0.as_ref().ok_or_else(crate::error::step_consumed)?;
+                        Ok(&step.state().0)
                     }
                 }
 

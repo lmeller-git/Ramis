@@ -18,18 +18,10 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from enum import Enum, auto
 from functools import lru_cache
-from typing import TYPE_CHECKING, NamedTuple, final, override
+from typing import NamedTuple, final, override
 
-from lib_ramis import CancelToken, GenericResult, PyState
-from lib_ramis.nary import create_nary_scheduler
-
-if TYPE_CHECKING:
-    from lib_ramis.nary import NAryEvent
-
-    DDMinStateBase = PyState[NAryEvent]
-else:
-    # only generic in the type stubs
-    DDMinStateBase = PyState
+from lib_ramis import CancelToken, GenericResult, PyState, StepError
+from lib_ramis.nary import NAryEvent, create_nary_scheduler
 
 type Oracle[T] = Callable[[list[T]], Awaitable[bool]]
 type Indices = tuple[int, ...]
@@ -80,7 +72,7 @@ class Kind(Enum):
 
 
 @final
-class DDMinState(DDMinStateBase):
+class DDMinState(PyState[NAryEvent]):
     def __init__(
         self, kept: Indices, window: int, n: int = 2, cursor: int = 0, kind: Kind = Kind.WINDOW
     ) -> None:
@@ -165,8 +157,15 @@ async def ddmin[T](
         return known[kept]
 
     async def worker() -> None:
-        # Pending tests can only rule work out, but never add any. So if there is nothing to do now, there never will be.
-        while (step := scheduler.next(token := TestToken())) is not None:
+        while True:
+            token = TestToken()
+            try:
+                step = scheduler.next(token)
+            except StepError:
+                # Pending tests can only rule work out, but never add any. So even if the scheduler is only `Busy`, there is
+                # nothing left to do for this worker.
+                return
+
             state = step.state
             match state.kind:
                 case Kind.EXHAUSTED:

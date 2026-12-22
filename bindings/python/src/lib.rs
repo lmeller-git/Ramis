@@ -9,7 +9,6 @@ use pyo3::{
     types::{PyDict, PyTuple},
 };
 use ramis_core::{Algorithm, Cancellable, OracleEvent, SelectionPolicy, sync::Arc};
-use ramis_schedule::StepError;
 
 use crate::{
     binary::{BinaryBFS, BinaryBFSStep, BinaryEvent},
@@ -18,6 +17,7 @@ use crate::{
 };
 
 mod binary;
+mod error;
 mod macros;
 mod nary;
 mod traced;
@@ -40,36 +40,31 @@ pub struct PyCancelToken(Arc<Py<CancelToken>>);
 
 impl Cancellable for PyCancelToken {
     fn cancel(&self) {
-        Python::attach(|py| _ = self.0.call_method0(py, "cancel").unwrap());
+        // this may run while a node is dropped, so there is nobody to raise the exception to
+        Python::attach(|py| {
+            if let Err(e) = self.0.call_method0(py, "cancel") {
+                e.write_unraisable(py, Some(self.0.bind(py)));
+            }
+        });
     }
 
     fn is_cancelled(&self) -> bool {
         Python::attach(|py| {
             self.0
                 .call_method0(py, "is_cancelled")
-                .unwrap()
-                .extract(py)
-                .unwrap()
+                .and_then(|res| res.is_truthy(py))
+                .unwrap_or_else(|e| {
+                    e.write_unraisable(py, Some(self.0.bind(py)));
+                    false
+                })
         })
     }
 }
 
-// TODO py next should return Result<item, PyStepError> instead of Option<item>
+/// Whatever was raised in `PyState.step`
+pub(crate) type PyError = PyErr;
 
-// TODO allow python code to return py item errors
-pub(crate) type PyError = ();
-
-#[allow(dead_code)]
-#[pyclass]
-pub struct PyStepError(StepError<PyCancelToken, PyError>);
-
-impl From<StepError<PyCancelToken, PyError>> for PyStepError {
-    fn from(value: StepError<PyCancelToken, PyError>) -> Self {
-        Self(value)
-    }
-}
-
-#[pyclass(subclass, from_py_object)]
+#[pyclass(subclass, from_py_object, generic)]
 #[derive(Clone, Debug, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub struct PyState;
 
@@ -98,18 +93,14 @@ impl<Event> Algorithm<PyStateWrapper, Event> for PyAlgorithm
 where
     Event: for<'py> IntoPyObject<'py>,
 {
-    type Error = ();
+    type Error = PyError;
 
     fn step(state: &mut PyStateWrapper, event: Event) -> Result<(), Self::Error> {
         Python::attach(|py| {
-            state.0 = state
-                .0
-                .call_method1(py, "step", (event,))
-                .expect("step_fn must return new state")
-                .extract(py)
-                .unwrap();
-        });
-        Ok(())
+            let next = state.0.call_method1(py, "step", (event,))?;
+            state.0 = next.extract(py)?;
+            Ok(())
+        })
     }
 }
 
@@ -170,6 +161,7 @@ impl SelectionPolicy for GenericResultInterpretor {
 
 #[pymodule]
 fn lib_ramis(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
+    error::register(m)?;
     m.add_class::<PyState>()?;
     m.add_class::<CancelToken>()?;
     m.add_class::<GenericResult>()?;

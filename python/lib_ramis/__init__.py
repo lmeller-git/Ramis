@@ -1,4 +1,12 @@
-from .lib_ramis import CancelToken, PyState, GenericResult, GenericResultInterpretor
+from .lib_ramis import (
+    Busy,
+    CancelToken,
+    GenericResult,
+    GenericResultInterpretor,
+    PyState,
+    StepError,
+    Terminated,
+)
 
 # Import the local python wrapper modules
 from . import binary
@@ -10,6 +18,9 @@ __all__ = [
     "PyState",
     "GenericResult",
     "GenericResultInterpretor",
+    "StepError",
+    "Terminated",
+    "Busy",
     "binary",
     "traced",
     "nary",
