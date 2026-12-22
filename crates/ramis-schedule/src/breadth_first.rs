@@ -81,7 +81,8 @@ where
 {
     subtree: Tree<E, C, S>,
     parent: Option<Weak<Self>>,
-    token: C,
+    /// token of the worker evaluating this node. None until a worker picked it up
+    token: Mutex<Option<C>>,
     generation: u64,
     result: Mutex<Option<S>>,
     _phantom: PhantomData<E>,
@@ -92,14 +93,14 @@ where
     C: Cancellable,
     E: HasLevelStorage,
 {
-    /// constructs a new Node in generation N with `CancellationToken` C
+    /// constructs a new Node in generation N, which is not yet evaluated by any worker
     #[inline]
-    pub fn new(token: C, generation: u64, parent: Option<Weak<Self>>) -> Self {
+    pub fn new(generation: u64, parent: Option<Weak<Self>>) -> Self {
         Self {
             subtree: Tree {
                 children: Mutex::new(E::storage_from_fn(|_| None)),
             },
-            token,
+            token: Mutex::new(None),
             generation,
             result: Mutex::new(None),
             parent,
@@ -139,7 +140,9 @@ where
 {
     #[inline]
     fn drop(&mut self) {
-        self.token.cancel();
+        if let Some(token) = self.token.lock().as_ref() {
+            token.cancel();
+        }
     }
 }
 
@@ -486,7 +489,7 @@ where
                 if child.is_none() {
                     self.pending.fetch_add(1, Ordering::Release);
 
-                    let node = Arc::new(TreeNode::new(token.clone(), current_gen + 1, None));
+                    let node = Arc::new(TreeNode::new(current_gen + 1, None));
                     let weak = Arc::downgrade(&node);
                     *child = Some(node);
 
@@ -567,7 +570,6 @@ where
                         assert!(child.is_none());
 
                         let node = Arc::new(TreeNode::new(
-                            token.clone(),
                             parent_node_strong.generation + 1,
                             Some(parent_node.clone()),
                         ));
@@ -620,6 +622,13 @@ where
                 self.pending.fetch_sub(1, Ordering::Release);
                 return Err(StepError::Algorithmic((token, e)));
             }
+        }
+
+        // The token is attached last, since it is handed back to the caller on failure.
+        match weak.upgrade() {
+            Some(node) => *node.token.lock() = Some(token),
+            // the node was dropped in the meantime
+            None => token.cancel(),
         }
 
         Ok(ScheduledStep::new(state, weak))
@@ -700,8 +709,10 @@ where
 
     #[inline]
     fn is_cancelled(&self, item: &ScheduledStep<T, Self::ItemMeta>) -> bool {
-        item.meta()
-            .upgrade()
-            .is_none_or(|item| item.token.is_cancelled())
+        item.meta().upgrade().is_none_or(|item| {
+            // clone first, such that no user code runs while the lock is held
+            let token = item.token.lock().clone();
+            token.is_some_and(|token| token.is_cancelled())
+        })
     }
 }

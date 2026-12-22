@@ -114,7 +114,7 @@ mod tests {
 
         use ramis::{
             schedule::StepError,
-            traits::{Algorithm, StepScheduler},
+            traits::{Algorithm, Cancellable, StepScheduler},
         };
         use ramis_mock::oracle::GenericOracleEvent;
 
@@ -176,6 +176,48 @@ mod tests {
                 second_handle.meta().upgrade().is_none(),
                 "the root did not advance into an evaluated child"
             );
+        }
+
+        /// Advancing the root cancels exactly the steps that are not in its subtree.
+        #[test]
+        fn cancel_only_dropped() {
+            let scheduler = BFS::<SimplDomain<TernaryBranch>, AtomicCancellationToken>::default();
+            let next = || {
+                let token = AtomicCancellationToken::default();
+                (scheduler.next(token.clone()).unwrap(), token)
+            };
+
+            let (left, _) = next();
+            let (middle, middle_token) = next();
+            let (right, right_token) = next();
+            let (left_child, left_child_token) = next();
+
+            scheduler.put_result(left, GenericOracleEvent::Accept);
+
+            assert!(scheduler.is_cancelled(&middle));
+            assert!(middle_token.is_cancelled());
+            assert!(scheduler.is_cancelled(&right));
+            assert!(right_token.is_cancelled());
+
+            assert!(!left_child_token.is_cancelled());
+            assert!(
+                !scheduler.is_cancelled(&left_child),
+                "a step in the subtree of the new root was cancelled"
+            );
+        }
+
+        /// Cancelling the token of one step must not affect the steps below it.
+        #[test]
+        fn cancel_only_self() {
+            let scheduler = BFS::<SimplDomain<UnitBranch>, AtomicCancellationToken>::default();
+            let token = AtomicCancellationToken::default();
+            let parent = scheduler.next(token.clone()).unwrap();
+            let child = scheduler.next(AtomicCancellationToken::default()).unwrap();
+
+            token.cancel();
+
+            assert!(scheduler.is_cancelled(&parent));
+            assert!(!scheduler.is_cancelled(&child));
         }
 
         /// A full frontier must neither block the scheduler nor lose any work.
