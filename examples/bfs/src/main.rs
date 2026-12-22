@@ -429,7 +429,11 @@ async fn run_worker(
         });
 
         tokio::select! {
-            _ = token.token().cancelled() => {}
+            _ = token.token().cancelled() => {
+                // The branch is already gone, so the result is ignored.
+                // We still need to hand the step back, as the scheduler counts it as pending otherwise and never terminates.
+                scheduler.put_result(path, GenericOracleEvent::Dead);
+            }
             Ok(is_goal_state) = rx => {
                 if is_goal_state {
                     println!("{}", path.state().grid);

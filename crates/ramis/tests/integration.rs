@@ -108,14 +108,20 @@ mod tests {
     mod regression {
         use std::{
             cell::RefCell,
-            sync::mpsc::{Receiver, Sender, channel},
+            sync::{
+                Arc,
+                atomic::{AtomicUsize, Ordering},
+                mpsc::{Receiver, Sender, channel},
+            },
             thread,
+            time::Duration,
         };
 
         use ramis::{
             schedule::StepError,
             traits::{Algorithm, Cancellable, StepScheduler},
         };
+        use ramis_core::ScheduledStep;
         use ramis_mock::oracle::GenericOracleEvent;
 
         use super::*;
@@ -204,6 +210,79 @@ mod tests {
                 !scheduler.is_cancelled(&left_child),
                 "a step in the subtree of the new root was cancelled"
             );
+        }
+
+        type Hook = Arc<dyn Fn() + Send + Sync>;
+
+        /// Runs arbitrary code on cancellation
+        #[derive(Clone)]
+        struct HookToken(Hook);
+
+        impl Cancellable for HookToken {
+            fn cancel(&self) {
+                (self.0)();
+            }
+
+            fn is_cancelled(&self) -> bool {
+                false
+            }
+        }
+
+        type HookedBFS = BFS<SimplDomain<TernaryBranch>, HookToken>;
+        type HookedStep = ScheduledStep<
+            VecTrace<TernaryBranch>,
+            <HookedBFS as StepScheduler<VecTrace<TernaryBranch>, HookToken, ()>>::ItemMeta,
+        >;
+
+        /// Fails if `cancel()` is called while the scheduler holds one of its locks during `action`.
+        fn assert_cancels_without_lock(action: fn(&HookedBFS, Vec<HookedStep>)) {
+            let (done_tx, done_rx) = channel();
+            thread::spawn(move || {
+                let scheduler = Arc::new(HookedBFS::default());
+                let n_cancelled = Arc::new(AtomicUsize::new(0));
+
+                let hook: Hook = {
+                    let scheduler = Arc::downgrade(&scheduler);
+                    let n_cancelled = n_cancelled.clone();
+                    Arc::new(move || {
+                        n_cancelled.fetch_add(1, Ordering::Relaxed);
+                        // needs all locks of the scheduler
+                        if let Some(scheduler) = scheduler.upgrade() {
+                            _ = scheduler.next(HookToken(Arc::new(|| {})));
+                        }
+                    })
+                };
+
+                let steps = (0..6)
+                    .map(|_| scheduler.next(HookToken(hook.clone())).ok().unwrap())
+                    .collect();
+                action(&scheduler, steps);
+                done_tx.send(n_cancelled.load(Ordering::Relaxed)).unwrap();
+            });
+
+            let n_cancelled = done_rx
+                .recv_timeout(Duration::from_secs(10))
+                .expect("cancel() was called while the scheduler was locked");
+            assert!(n_cancelled > 0, "nothing was cancelled");
+        }
+
+        #[test]
+        fn cancel_unlocked_on_advance() {
+            assert_cancels_without_lock(|scheduler, mut steps| {
+                scheduler.put_result(steps.swap_remove(0), GenericOracleEvent::Accept);
+            });
+        }
+
+        #[test]
+        fn cancel_unlocked_on_prune() {
+            assert_cancels_without_lock(|scheduler, mut steps| {
+                scheduler.put_result(steps.swap_remove(0), GenericOracleEvent::Dead);
+            });
+        }
+
+        #[test]
+        fn cancel_unlocked_on_notify_done() {
+            assert_cancels_without_lock(|scheduler, _| scheduler.notify_done());
         }
 
         /// Cancelling the token of one step must not affect the steps below it.

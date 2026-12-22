@@ -1,6 +1,6 @@
 #![allow(clippy::type_complexity)]
 
-use core::{hash::Hash, iter::once, marker::PhantomData, ops::ControlFlow};
+use core::{hash::Hash, iter::once, marker::PhantomData, mem, ops::ControlFlow};
 
 use ramis_core::{
     Algorithm,
@@ -161,6 +161,13 @@ where
     C: Cancellable,
     E: HasLevelStorage,
 {
+    /// Detaches all children and returns them.
+    /// Dropping a node calls `cancel()` on the token of its worker, which is user code. The result must thus not be dropped while a scheduler lock is held.
+    #[must_use]
+    fn take_children(&self) -> E::LevelStorage<Option<Arc<TreeNode<E, C, S>>>> {
+        mem::replace(&mut *self.children.lock(), E::storage_from_fn(|_| None))
+    }
+
     /// can the root advance into on of its children?
     #[inline]
     pub fn may_advcance<F>(&self, f: F) -> bool
@@ -356,14 +363,23 @@ where
         }
 
         // we won any possible race to the root update and can safely update the root
-        *root_guard = new_root;
-
-        let lowest_children = lowest_node.subtree.children.lock();
-        *tasks = Tree {
-            children: Mutex::new(<E as HasLevelStorage>::storage_from_fn(|idx| {
-                lowest_children.as_ref()[idx].clone()
-            })),
+        let new_tasks = {
+            let lowest_children = lowest_node.subtree.children.lock();
+            Tree {
+                children: Mutex::new(<E as HasLevelStorage>::storage_from_fn(|idx| {
+                    lowest_children.as_ref()[idx].clone()
+                })),
+            }
         };
+        let old = (
+            mem::replace(&mut *root_guard, new_root),
+            mem::replace(&mut *tasks, new_tasks),
+        );
+
+        // dropping the old tree cancels workers, which must not happen under lock
+        drop(root_guard);
+        drop(tasks);
+        drop(old);
 
         true
     }
@@ -387,7 +403,7 @@ where
             let Some(mut item) = self.frontier.pop() else {
                 break;
             };
-            if item.1.upgrade().is_none() {
+            if item.1.strong_count() == 0 {
                 self.pending.fetch_sub(1, Ordering::Release);
                 continue;
             }
@@ -452,6 +468,9 @@ where
         // TODO we could recheck generation in the loop and restart if it does not match anymore
         let mut backoff = B::INIT;
         let (mut state, path_to_apply, weak) = 'get: {
+            // A node we upgrade may be dropped by put_result concurrently, in which case we own the last reference.
+            // It must not be dropped (and thus cancelled) under lock, so we keep it alive until `tasks` is released.
+            let mut upgraded = SmallVec::<[_; 4]>::new();
             let tasks = self.tasks.lock();
 
             let root_guard = self.current_root.lock();
@@ -510,6 +529,7 @@ where
                     self.pending.fetch_sub(1, Ordering::Release);
                     continue;
                 };
+                upgraded.push(parent_node_strong.clone());
 
                 if parent_node_strong
                     .result
@@ -531,6 +551,7 @@ where
                         let Some(parent) = curr.parent.as_ref().and_then(|p| p.upgrade()) else {
                             break;
                         };
+                        upgraded.push(parent.clone());
                         curr = parent;
                     }
 
@@ -616,8 +637,7 @@ where
                     debug_assert!(r_lock.is_none(), "someone else evaluated our node??");
                     *r_lock = Some(<S as OracleEvent>::DEAD.clone());
                     drop(r_lock);
-                    let mut children = strong.subtree.children.lock();
-                    children.as_mut().iter_mut().for_each(|child| *child = None);
+                    drop(strong.subtree.take_children());
                 }
                 self.pending.fetch_sub(1, Ordering::Release);
                 return Err(StepError::Algorithmic((token, e)));
@@ -642,13 +662,16 @@ where
                 Some(c.saturating_sub(1))
             });
 
-        {
-            let _tasks = self.tasks.lock();
+        let Some(node) = path.meta().upgrade() else {
+            // already cancelled
+            return;
+        };
 
-            let Some(node) = path.meta().upgrade() else {
-                // already cancelled
-                return;
-            };
+        // must outlive the lock on `tasks`, see `take_children`
+        let mut pruned = None;
+
+        let may_advance = {
+            let _tasks = self.tasks.lock();
 
             let current_generation = self.root_generation.load(Ordering::Acquire);
 
@@ -671,18 +694,17 @@ where
                 // then drop all of our children.
                 // This will invalidate Weak references in frontier and tasks and ensure no further exploration (because tasks is locked right now, no radce exists).
                 // This is simply here because we may not be the last of our siblings to be done. in this case we can already remove our subtree
-                node.subtree
-                    .children
-                    .lock()
-                    .as_mut()
-                    .iter_mut()
-                    .for_each(|c| *c = None);
+                pruned = Some(node.subtree.take_children());
             }
 
             // Only results of the roots children (generation root_gen + 1) can make the root advance.
-            if item_gen != current_generation.wrapping_add(1) {
-                return;
-            }
+            item_gen == current_generation.wrapping_add(1)
+        };
+
+        drop(pruned);
+
+        if !may_advance {
+            return;
         }
 
         // The root is stepped without holding `tasks`, so results for the children of the new root may be put before it is commited.
@@ -694,17 +716,16 @@ where
     #[inline]
     fn notify_done(&self) {
         let tasks_guard = self.tasks.lock();
-        let _serialize_next = self.current_root.lock();
+        let serialize_next = self.current_root.lock();
 
         self.root_generation.store(u64::MAX, Ordering::Release);
         self.frontier.clear();
         self.pending.store(0, Ordering::Release);
-        tasks_guard
-            .children
-            .lock()
-            .as_mut()
-            .iter_mut()
-            .for_each(|ele| *ele = None);
+        let children = tasks_guard.take_children();
+
+        drop(serialize_next);
+        drop(tasks_guard);
+        drop(children);
     }
 
     #[inline]

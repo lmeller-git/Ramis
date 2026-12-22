@@ -1,3 +1,6 @@
+import subprocess
+import sys
+
 import pytest
 from typing import override, TYPE_CHECKING
 from lib_ramis import PyState, CancelToken, GenericResult
@@ -117,6 +120,45 @@ def test_bfs_cancellation():
     next_step = scheduler.next(token)
 
     assert next_step is None
+
+
+_CONCURRENT_CANCEL_SCRIPT = """
+import threading
+from lib_ramis import CancelToken, GenericResult, PyState
+from lib_ramis.binary import BinaryBFS
+
+cancelling = threading.Event()
+
+class State(PyState):
+    def step(self, event):
+        return self
+
+class SlowToken(CancelToken):
+    def cancel(self):
+        cancelling.set()
+        # releases the GIL, such that the main thread runs while we are cancelling
+        threading.Event().wait(0.1)
+
+    def is_cancelled(self):
+        return False
+
+scheduler = BinaryBFS(State())
+steps = [scheduler.next(SlowToken()) for _ in range(4)]
+accept = GenericResult(2**64 - 1)
+worker = threading.Thread(target=scheduler.put_result, args=(steps[0], accept))
+worker.start()
+assert cancelling.wait(5)
+assert scheduler.next(SlowToken()) is not None
+worker.join()
+"""
+
+
+def test_concurrent_cancel_does_not_deadlock():
+    """
+    A token may release the GIL in cancel(), while another thread uses the scheduler.
+    Runs in a subprocess, since a deadlock would block the GIL and thus the entire test run.
+    """
+    _ = subprocess.run([sys.executable, "-c", _CONCURRENT_CANCEL_SCRIPT], check=True, timeout=20)
 
 
 def test_traced_bfs_scheduler_loop():

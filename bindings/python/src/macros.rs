@@ -21,46 +21,58 @@ macro_rules! generate_bfs_bindings {
         }
 
         // PyO3 bindings for StepScheduler methods
+        // The scheduler locks internally and calls back into python. We must detach before calling it, otherwise a thread could
+        // wait for such a lock while holding the GIL, which the owner of the lock may need to continue.
         #[pymethods]
         impl $bfs_name {
             #[pyo3(signature = (cancel_token))]
             pub(crate) fn next(
                 &self,
+                py: Python<'_>,
                 cancel_token: Py<CancelToken>,
             ) -> PyResult<Option<$step_name>> {
-                Ok(
+                let token = PyCancelToken(cancel_token.into());
+                Ok(py.detach(|| {
                     <Self as StepScheduler<$state, PyCancelToken, $crate::PyError>>::next(
-                        self,
-                        PyCancelToken(cancel_token.into()),
+                        self, token,
                     )
                     .ok()
-                    .map(|step| $step_name(Some(step))),
-                )
+                    .map(|step| $step_name(Some(step)))
+                }))
             }
 
             #[pyo3(signature = (step, result))]
             pub(crate) fn put_result(
                 &self,
+                py: Python<'_>,
                 mut step: PyRefMut<'_, $step_name>,
                 result: GenericResult,
             ) {
-                <Self as StepScheduler<$state, PyCancelToken, $crate::PyError>>::put_result(
-                    self,
-                    step.0.take().unwrap(),
-                    result,
-                );
+                let step = step.0.take().unwrap();
+                py.detach(|| {
+                    <Self as StepScheduler<$state, PyCancelToken, $crate::PyError>>::put_result(
+                        self, step, result,
+                    );
+                });
             }
 
-            pub(crate) fn notify_done(&self) {
-                <Self as StepScheduler<$state, PyCancelToken, $crate::PyError>>::notify_done(self);
+            pub(crate) fn notify_done(&self, py: Python<'_>) {
+                py.detach(|| {
+                    <Self as StepScheduler<$state, PyCancelToken, $crate::PyError>>::notify_done(
+                        self,
+                    );
+                });
             }
 
             #[pyo3(signature = (item))]
-            pub(crate) fn is_cancelled(&self, item: PyRef<'_, $step_name>) -> bool {
-                item.0.as_ref().is_some_and(|item| {
-                    <Self as StepScheduler<$state, PyCancelToken, $crate::PyError>>::is_cancelled(
-                        self, item,
-                    )
+            pub(crate) fn is_cancelled(&self, py: Python<'_>, item: PyRef<'_, $step_name>) -> bool {
+                let item = item.0.as_ref();
+                py.detach(|| {
+                    item.is_some_and(|item| {
+                        <Self as StepScheduler<$state, PyCancelToken, $crate::PyError>>::is_cancelled(
+                            self, item,
+                        )
+                    })
                 })
             }
         }
