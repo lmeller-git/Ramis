@@ -50,4 +50,8 @@ impl BinaryBFS {
             raw: BFS::new(PyStateWrapper(state)),
         }
     }
+
+    pub(crate) fn root_state(&self, py: Python<'_>) -> Py<PyState> {
+        py.detach(|| self.raw.root_state().0)
+    }
 }

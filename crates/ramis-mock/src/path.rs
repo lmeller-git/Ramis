@@ -21,7 +21,7 @@ impl<E: StaticEvent + Clone> Algorithm<VecTrace<E>, E> for TraceRecorder {
 }
 
 /// Recoeds a trace of Events throuh the search tree
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VecTrace<E> {
     /// the trace of events
     pub trace: Vec<E>,

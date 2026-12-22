@@ -286,6 +286,22 @@ impl<T, E, C, S, P, A, Q, B> BFScheduler<T, E, C, S, P, A, Q, B>
 where
     C: Cancellable,
     T: Clone,
+    E: HasLevelStorage,
+    Q: SyncQueue<ScheduledTask<E, C, S>>,
+{
+    /// Returns the state all currently scheduled work is based on, i.e. the last one that was commited to.
+    /// Once `next` returns `StepError::Terminated` and all calls to `put_result` have returned, this is the result of the search.
+    /// It stays available after `notify_done`.
+    #[inline]
+    pub fn root_state(&self) -> T {
+        self.current_root.lock().clone()
+    }
+}
+
+impl<T, E, C, S, P, A, Q, B> BFScheduler<T, E, C, S, P, A, Q, B>
+where
+    C: Cancellable,
+    T: Clone,
     E: StaticEvent + Clone,
     P: SelectionPolicy<OracleEvent = S>,
     A: Algorithm<T, E>,

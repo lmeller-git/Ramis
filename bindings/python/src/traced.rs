@@ -98,4 +98,8 @@ impl TracedBFS {
             raw: BFS::default(),
         }
     }
+
+    pub(crate) fn root_path(&self, py: Python<'_>) -> Trace {
+        py.detach(|| self.raw.root_state())
+    }
 }

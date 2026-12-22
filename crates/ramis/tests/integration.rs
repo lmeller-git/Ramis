@@ -285,6 +285,30 @@ mod tests {
             assert_cancels_without_lock(|scheduler, _| scheduler.notify_done());
         }
 
+        /// The root state is the last accepted state, no matter what was explored below it.
+        #[test]
+        fn root_state_is_result() {
+            let scheduler = BFS::<SimplDomain<TernaryBranch>, AtomicCancellationToken>::default();
+            let next = || scheduler.next(AtomicCancellationToken::default());
+            assert_eq!(scheduler.root_state(), VecTrace::default());
+
+            _ = next().unwrap();
+            let middle = next().unwrap();
+            let accepted = middle.state().clone();
+            assert_eq!(scheduler.root_state(), VecTrace::default());
+
+            scheduler.put_result(middle, GenericOracleEvent::Accept);
+            assert_eq!(scheduler.root_state(), accepted);
+
+            while let Ok(step) = next() {
+                scheduler.put_result(step, GenericOracleEvent::Dead);
+            }
+            assert_eq!(scheduler.root_state(), accepted);
+
+            scheduler.notify_done();
+            assert_eq!(scheduler.root_state(), accepted);
+        }
+
         /// Cancelling the token of one step must not affect the steps below it.
         #[test]
         fn cancel_only_self() {

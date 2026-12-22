@@ -75,6 +75,19 @@ pub mod schedule {
         }
     }
 
+    impl<D: SearchDomain, C: Cancellable, B: BackOff> BFS<D, C, B>
+    where
+        D::State: Clone,
+    {
+        /// Returns the state all currently scheduled work is based on, i.e. the last one that was commited to.
+        /// Once `next` returns `StepError::Terminated` and all calls to `put_result` have returned, this is the result of the search.
+        /// It stays available after `notify_done`.
+        #[inline]
+        pub fn root_state(&self) -> D::State {
+            self.inner.root_state()
+        }
+    }
+
     impl<D: SearchDomain, C, B>
         StepScheduler<D::State, C, <D::Algorithm as Algorithm<D::State, D::Event>>::Error>
         for BFS<D, C, B>
@@ -176,6 +189,19 @@ pub mod schedule {
                 BoundedBFS {
                     inner: BFScheduler::new_with_queue(state, NBLFQ::new(capacity)),
                 }
+            }
+        }
+
+        impl<D: SearchDomain, C: Cancellable, B: BackOff> BoundedBFS<D, C, B>
+        where
+            D::State: Clone,
+        {
+            /// Returns the state all currently scheduled work is based on, i.e. the last one that was commited to.
+            /// Once `next` returns `StepError::Terminated` and all calls to `put_result` have returned, this is the result of the search.
+            /// It stays available after `notify_done`.
+            #[inline]
+            pub fn root_state(&self) -> D::State {
+                self.inner.root_state()
             }
         }
 

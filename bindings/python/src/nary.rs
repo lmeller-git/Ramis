@@ -70,6 +70,10 @@ macro_rules! define_nary_topologies {
                     pub(crate) fn branching_factor(&self) -> usize {
                         $val
                     }
+
+                    pub(crate) fn root_state(&self, py: Python<'_>) -> Py<PyState> {
+                        py.detach(|| self.raw.root_state().0)
+                    }
                 }
 
                 #[pymethods]

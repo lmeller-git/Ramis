@@ -102,6 +102,10 @@ def test_bfs_scheduler_loop():
     assert state2.value in (1, -1)
     assert state1.value != state2.value
 
+    assert scheduler.root_state() is initial_state
+    scheduler.put_result(step2, GenericResult(2**64 - 1))
+    assert scheduler.root_state().value == state2.value
+
     scheduler.notify_done()
 
 
@@ -188,6 +192,10 @@ def test_traced_bfs_scheduler_loop():
     list2 = trace2.to_list()
     assert len(list2) == 1
     assert list1[0] != list2[0]
+
+    assert scheduler.root_path().to_list() == []
+    scheduler.put_result(step2, GenericResult(2**64 - 1))
+    assert scheduler.root_path().to_list() == list2
 
     scheduler.notify_done()
 

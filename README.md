@@ -44,7 +44,7 @@ concurrently before advancing.
 
 Describe your algorithm in terms of the trait `ramis::traits::SearchDomain`, construct a `ramis::schedule::BFS` with this spec and run it on your problem space.
 
-Examples may be found in `examples/`.
+Examples may be found in `examples/`. `python/examples/ddmin.py` implements parallel delta debugging using the Python bindings.
 
 ---
 
